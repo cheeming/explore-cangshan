@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { AttributionControl, Map, Marker, Popup, ScaleControl } from 'maplibre-gl'
+import { AttributionControl, Map, Marker, Popup, ScaleControl, type MapGeoJSONFeature } from 'maplibre-gl'
 import { Crosshair, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
+import { addLandmarkIcons } from './config/hiking'
+import { LocationPopup } from './LocationPopup'
 
 function coordinates({ lat, lng }: { lat: number; lng: number }) {
   return `${Math.abs(lat).toFixed(4)}\u00b0 ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}\u00b0 ${lng < 0 ? 'W' : 'E'}`
@@ -13,6 +15,7 @@ export default function App() {
   const [view, setView] = useState(home)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
+  const [selection, setSelection] = useState<{ map: Map; feature: MapGeoJSONFeature } | null>(null)
 
   useEffect(() => {
     let instance: Map
@@ -27,6 +30,7 @@ export default function App() {
       return
     }
     map.current = instance
+    instance.on('style.load', () => addLandmarkIcons(instance))
     instance.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
     instance.addControl(new AttributionControl({ compact: false }))
 
@@ -39,6 +43,17 @@ export default function App() {
         .setHTML(`<strong>Cangshan</strong><br>${coordinates(home.center)}`))
       .addTo(instance)
 
+    const clickable = ['landmarks', 'pois']
+    instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })
+    instance.on('mouseleave', clickable, () => { instance.getCanvas().style.cursor = '' })
+    pin.addEventListener('click', () => setSelection(null))
+    instance.on('click', event => {
+      if (pin.contains(event.originalEvent.target as Node)) return
+      const { x, y } = event.point
+      const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
+      setSelection(feature?.geometry.type === 'Point' ? { map: instance, feature } : null)
+    })
+
     const syncView = () => setView({
       center: instance.getCenter().wrap(), zoom: instance.getZoom(),
       bearing: instance.getBearing(), pitch: instance.getPitch(),
@@ -49,6 +64,8 @@ export default function App() {
       console.error(event.error)
       if ('sourceId' in event && event.sourceId === 'osm') {
         setError('The regional map could not load. Check the map archive and connection.')
+      } else if ('sourceId' in event && event.sourceId === 'landmarks') {
+        setError('The landmark overlay could not load.')
       }
     })
     instance.on('movestart', () => setError(''))
@@ -67,6 +84,7 @@ export default function App() {
   return (
     <main>
       <div className="map" ref={container} />
+      {selection && <LocationPopup {...selection} onClose={setSelection} />}
       <header className="panel">
         <img src={`${import.meta.env.BASE_URL}mountains.svg`} width="46" height="46" alt="" />
         <div>

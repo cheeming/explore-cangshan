@@ -1,0 +1,81 @@
+import type { ExpressionSpecification, LayerSpecification, Map } from 'maplibre-gl'
+import landmarks from './landmarks.json'
+
+// Draw at twice the display resolution, keeping the map independent of icon services.
+const icons = {
+  summit: ['#9b4428', 'M2 17 10 3 18 17Z M6 10.5 9 11.5 11 9 14 10.5'],
+  temple: ['#a94b30', 'M10 3V5 M4 8 10 5 16 8 M3 11 10 8 17 11 M6 12V16 M10 12V16 M14 12V16 M4 16H16'],
+  view: ['#624399', 'M3 10Q10 1 17 10Q10 19 3 10Z M12 10A2 2 0 1 1 8 10A2 2 0 1 1 12 10'],
+  sight: ['#995072', 'M10 3 12 8 17 8 13 11.5 14.5 16.5 10 13.5 5.5 16.5 7 11.5 3 8 8 8Z'],
+  water: ['#166ca5', 'M10 3Q5 9 5 11A5 5 0 0 0 15 11Q15 9 10 3Z'],
+  tent: ['#15634e', 'M8 4 16 16H4L12 4 M8 16 10 12 12 16'],
+  hut: ['#15634e', 'M3 10 10 4 17 10 M5 9V16H15V9 M9 16V12H11V16'],
+}
+
+export function addLandmarkIcons(map: Map) {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 44
+  const ctx = canvas.getContext('2d')!
+  ctx.scale(2, 2)
+  ctx.translate(1, 1)
+  ctx.lineJoin = ctx.lineCap = 'round'
+  for (const [name, [color, path]] of Object.entries(icons)) {
+    ctx.clearRect(-1, -1, 22, 22)
+    const summit = name === 'summit'
+    const shape = new Path2D(summit ? 'M1 17 10 2 19 17Z' : 'M20 10A10 10 0 1 1 0 10A10 10 0 1 1 20 10')
+    ctx.fillStyle = color
+    ctx.fill(shape)
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1.6
+    ctx.stroke(shape)
+    ctx.stroke(new Path2D(path))
+    map.addImage(`hike-${name}`, ctx.getImageData(0, 0, 44, 44), { pixelRatio: 2 })
+  }
+}
+
+export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
+  for (const layer of base) {
+    if (layer.id === 'pois' && layer.type === 'symbol' && layer.filter) {
+      const original = layer.filter as ExpressionSpecification
+      layer.filter = ['all', original, ['!', ['in', ['get', 'kind'], ['literal', Object.keys(landmarks)]]]]
+    }
+    if (layer.id === 'roads_labels_minor') layer.minzoom = 13
+    if (layer.id === 'water_stream' && layer.type === 'line') {
+      layer.minzoom = 12
+      layer.paint = { 'line-color': '#559dc1', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 17, 2] }
+    }
+  }
+  // Preserve the basemap's label order, with footpaths above roads but below text.
+  base.splice(base.findIndex(layer => layer.type === 'symbol'), 0, {
+    id: 'footpaths', type: 'line', source: 'osm', 'source-layer': 'roads', minzoom: 12,
+    filter: ['all', ['==', 'kind', 'path'], ['in', 'kind_detail', 'path', 'footway', 'steps', 'bridleway']],
+    paint: {
+      'line-color': '#ac522b', 'line-dasharray': [3, 2],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 1.6, 18, 2.5],
+    },
+  })
+  base.push({
+    id: 'landmarks', type: 'symbol', source: 'landmarks',
+    filter: ['>=', ['zoom'], ['get', 'minZoom']],
+    layout: {
+      'symbol-sort-key': ['-', ['*', ['get', 'minZoom'], 10000], ['coalesce', ['get', 'elevation'], 0]],
+      'icon-image': ['get', 'icon'],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.85, 14, 1],
+      'text-font': ['Noto Sans Medium'],
+      'text-field': ['format', ['coalesce', ['get', 'name'], ''], {},
+        ['case', ['has', 'pinyin'], ['concat', '\n', ['get', 'pinyin']], ''],
+        { 'font-scale': 0.92 },
+        ['case', ['has', 'elevation'], ['concat', '\n', ['number-format', ['get', 'elevation'], { locale: 'en' }], ' m'], ''],
+        { 'font-scale': 0.86 }],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 10, 12, 16, 14],
+      'text-variable-anchor': ['right', 'left', 'top', 'bottom'],
+      'text-justify': 'auto', 'text-radial-offset': 0.95, 'text-max-width': 8,
+      'text-optional': true,
+    },
+    paint: {
+      'text-color': ['case', ['==', ['get', 'kind'], 'peak'], '#6d301a', '#293735'],
+      'text-halo-color': '#fffdf6', 'text-halo-width': 1.6,
+    },
+  })
+  return base
+}

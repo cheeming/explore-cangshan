@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 
 const files = [
   'cangshan.pmtiles',
@@ -10,4 +10,10 @@ for (const file of files) {
     console.error(`Missing public/maps/${file}. Run npm run prepare:map first.`)
     process.exit(1)
   }
+}
+
+const overlay = 'public/maps/cangshan-pois.geojson'
+const inputs = ['public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json']
+if (!existsSync(overlay) || inputs.some(file => statSync(file).mtimeMs > statSync(overlay).mtimeMs)) {
+  await import('./prepare-pois.mjs')
 }
