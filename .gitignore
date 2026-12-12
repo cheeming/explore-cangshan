@@ -1,5 +1,7 @@
 node_modules/
 dist/
+.map-cache/
+public/maps/
 .env*
 !.env.example
 *.local

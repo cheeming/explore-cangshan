@@ -14,10 +14,11 @@ if [[ ! $base =~ ^/([a-zA-Z0-9_-]+/)+$ ]]; then
 fi
 destination="s3://${S3_BUCKET}${base}"
 
-# Publish content-hashed assets before updating the page that references them.
+# Sync from public: Vite gives the copies in dist fresh timestamps on each build.
+aws s3 sync public/maps/ "${destination}maps/" --cache-control 'public,max-age=3600,no-transform'
 aws s3 sync dist/assets/ "${destination}assets/" \
   --cache-control 'public,max-age=31536000,immutable'
-aws s3 cp dist/ "$destination" --recursive --exclude 'assets/*' --exclude 'index.html' \
+aws s3 cp dist/ "$destination" --recursive --exclude 'assets/*' --exclude 'maps/*' --exclude 'index.html' \
   --cache-control 'no-cache'
 aws s3 cp dist/index.html "${destination}index.html" --cache-control 'no-cache'
 aws cloudfront create-invalidation --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \

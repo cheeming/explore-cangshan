@@ -39,14 +39,16 @@ export default function App() {
         .setHTML(`<strong>Cangshan</strong><br>${coordinates(home.center)}`))
       .addTo(instance)
 
-    instance.on('move', () => setView({
+    const syncView = () => setView({
       center: instance.getCenter().wrap(), zoom: instance.getZoom(),
       bearing: instance.getBearing(), pitch: instance.getPitch(),
-    }))
+    })
+    syncView()
+    instance.on('move', syncView)
     instance.on('error', event => {
       console.error(event.error)
       if ('sourceId' in event && event.sourceId === 'osm') {
-        setError('Some OpenStreetMap tiles could not load.')
+        setError('The regional map could not load. Check the map archive and connection.')
       }
     })
     instance.on('movestart', () => setError(''))
