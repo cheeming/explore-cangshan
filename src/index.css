@@ -1,0 +1,150 @@
+:root {
+  font-family: 'Manrope Variable', sans-serif;
+  color: #192e2b;
+  background: #e6eee6;
+  --edge: 22px;
+  --left: max(var(--edge), env(safe-area-inset-left));
+  --top: max(var(--edge), env(safe-area-inset-top));
+  --bottom: max(var(--edge), env(safe-area-inset-bottom));
+}
+
+body, h1, p { margin: 0; }
+main, .map { position: absolute; inset: 0; overflow: hidden; }
+
+.panel {
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 2px 6px #162d2221, 0 6px 22px #162d2212, 0 0 0 1px #1528200d;
+}
+
+header {
+  position: absolute;
+  top: var(--top);
+  left: var(--left);
+  padding: 13px 22px 13px 13px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  pointer-events: none;
+}
+
+h1 { font-size: 21px; letter-spacing: -.65px; line-height: 1.25; font-weight: 800; }
+header p { font-size: 13px; font-weight: 550; color: #596865; margin-top: 2px; }
+
+.controls {
+  position: absolute;
+  top: var(--top);
+  right: max(var(--edge), env(safe-area-inset-right));
+  display: grid;
+  gap: 12px;
+}
+
+button {
+  cursor: pointer;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+.controls button {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  transition: background-color .15s;
+}
+
+.controls .zoom button:first-child { border-radius: 12px 12px 0 0; }
+.controls .zoom button:last-child { border-radius: 0 0 12px 12px; }
+.zoom::before {
+  content: '';
+  position: absolute;
+  top: 46px;
+  inset-inline: 9px;
+  height: 1px;
+  background: #dce3e0;
+}
+
+.controls svg { width: 22px; height: 22px; }
+.zoom svg { width: 24px; height: 24px; }
+.compass svg { width: 29px; height: 29px; }
+.controls button:disabled { color: #9eaba4; cursor: default; }
+.controls button:enabled:hover { background: #eef6f2; color: #105948; }
+.controls button:enabled:active { background: #dbece3; }
+button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
+
+.pin {
+  width: 44px;
+  height: 54px;
+  background: url('/pin.svg') center / contain no-repeat;
+  filter: drop-shadow(0 3px 4px #10281c60);
+}
+
+.pin:hover { filter: brightness(1.18) drop-shadow(0 4px 6px #10281c70); }
+.maplibregl-popup-content { border-radius: 12px; padding: 14px 26px 14px 16px; font: 550 13px/1.65 'Manrope Variable', sans-serif; }
+.maplibregl-popup-content strong { font-size: 16px; }
+.maplibregl-popup-close-button { width: 24px; height: 28px; font-size: 18px; }
+
+.readout {
+  position: absolute;
+  bottom: var(--bottom);
+  left: var(--left);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.readout svg { color: #105948; }
+.readout span { padding-left: 12px; margin-left: 3px; border-left: 1px solid #d4dcd8; }
+.map .maplibregl-ctrl-scale {
+  margin: 0 0 calc(var(--bottom) + 52px) var(--left);
+  background: #ffffffa8;
+  color: #192e2b;
+  border-color: currentColor;
+  text-align: center;
+  font: 700 11px/17px 'Manrope Variable', sans-serif;
+}
+
+.map .maplibregl-ctrl-attrib {
+  background: #ffffffe0;
+  padding: 2px max(9px, env(safe-area-inset-right)) max(2px, env(safe-area-inset-bottom)) 9px;
+  border-top-left-radius: 7px;
+}
+
+.error {
+  position: absolute;
+  bottom: calc(var(--bottom) + 90px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 16px;
+  width: max-content;
+  max-width: 75%;
+  font-size: 14px;
+}
+
+.error button { color: #105948; font-weight: bold; text-decoration: underline; }
+
+@media (max-width: 600px), (max-height: 480px) {
+  :root { --edge: 12px; --bottom: calc(env(safe-area-inset-bottom) + 34px); }
+  header { padding: 10px 16px 10px 10px; gap: 10px; }
+  header img { width: 39px; height: 39px; }
+  h1 { font-size: 18px; }
+  header p, .readout { font-size: 12px; }
+  .readout { padding: 9px 11px; gap: 6px; }
+  .controls { gap: 8px; }
+  .map .maplibregl-ctrl-scale { margin-bottom: calc(var(--bottom) + 44px); }
+}
+
+@media (max-height: 310px) {
+  .controls { grid-auto-flow: column; align-items: start; }
+}
