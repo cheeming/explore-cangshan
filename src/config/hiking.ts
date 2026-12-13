@@ -34,6 +34,8 @@ export function addLandmarkIcons(map: Map) {
 }
 
 export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
+  // Use the extracted settlement names instead of drawing two sets of place labels.
+  base = base.filter(layer => layer.id !== 'places_locality' && layer.id !== 'places_subplace')
   for (const layer of base) {
     if (layer.id === 'pois' && layer.type === 'symbol' && layer.filter) {
       const original = layer.filter as ExpressionSpecification
@@ -56,7 +58,7 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
   })
   base.push({
     id: 'landmarks', type: 'symbol', source: 'landmarks',
-    filter: ['>=', ['zoom'], ['get', 'minZoom']],
+    filter: ['all', ['has', 'icon'], ['>=', ['zoom'], ['get', 'minZoom']]],
     layout: {
       'symbol-sort-key': ['-', ['*', ['get', 'minZoom'], 10000], ['coalesce', ['get', 'elevation'], 0]],
       'icon-image': ['get', 'icon'],
@@ -76,6 +78,20 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
       'text-color': ['case', ['==', ['get', 'kind'], 'peak'], '#6d301a', '#293735'],
       'text-halo-color': '#fffdf6', 'text-halo-width': 1.6,
     },
+  })
+  base.push({
+    id: 'settlements', type: 'symbol', source: 'landmarks',
+    filter: ['all', ['!', ['has', 'icon']], ['>=', ['zoom'], ['get', 'minZoom']]],
+    layout: {
+      'symbol-sort-key': ['get', 'minZoom'],
+      'text-font': ['Noto Sans Medium'],
+      'text-field': ['format', ['get', 'name'], {},
+        ['case', ['has', 'pinyin'], ['concat', '\n', ['get', 'pinyin']], ''], { 'font-scale': 0.88 }],
+      'text-size': ['match', ['get', 'kind'], 'city', 19, 'town', 15, 'village', 13, 12],
+      'text-variable-anchor': ['center', 'top', 'bottom', 'right', 'left'],
+      'text-padding': 4,
+    },
+    paint: { 'text-color': '#31413f', 'text-halo-color': '#fffdf6', 'text-halo-width': 1.5 },
   })
   return base
 }

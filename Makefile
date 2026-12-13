@@ -1,6 +1,7 @@
+setup:
+	npm ci
+
 prepare:
-	npm run prepare:pois
-	npm run prepare:fonts
 	npm run prepare:map
 
 build:

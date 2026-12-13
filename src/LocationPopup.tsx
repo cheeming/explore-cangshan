@@ -1,21 +1,19 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Popup, type Map, type MapGeoJSONFeature } from 'maplibre-gl'
+import { Popup, type Map } from 'maplibre-gl'
 import { Check, Copy } from 'lucide-react'
-import landmarks from './config/landmarks.json'
+import { category, type Place } from './places'
 
 type Props = {
   map: Map
-  feature: MapGeoJSONFeature
+  place: Place
   onClose: (value: null) => void
 }
 
-export function LocationPopup({ map, feature, onClose }: Props) {
+export function LocationPopup({ map, place, onClose }: Props) {
   const [body] = useState(() => document.createElement('div'))
   const [copyLabel, setCopyLabel] = useState('Copy coordinates')
-  const [x, y] = feature.geometry.type === 'Point' ? feature.geometry.coordinates : []
-  const { kind, name, pinyin, english, elevation, lng = x, lat = y } = feature.properties
-  const category = landmarks[kind as keyof typeof landmarks]?.label ?? kind.replaceAll('_', ' ')
+  const { kind, name, pinyin, english, elevation, lng, lat } = place
   const point = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 
   useEffect(() => {
@@ -40,11 +38,11 @@ export function LocationPopup({ map, feature, onClose }: Props) {
   }
 
   return createPortal(<>
-    <p className="category">{category}</p>
+    <p className="category">{category(kind)}</p>
     {name && <strong>{name}</strong>}
     {pinyin && <p lang="zh-Latn-pinyin">{pinyin}</p>}
     {english && <p>{english}</p>}
-    {Number.isFinite(elevation) && <p>Elevation: {elevation.toLocaleString('en')} m</p>}
+    {elevation != null && <p>Elevation: {elevation.toLocaleString('en')} m</p>}
     <p className="coordinates">{point}</p>
     <button onClick={copy} aria-live="polite">
       {copyLabel === 'Copied' ? <Check size={15} /> : <Copy size={15} />}{copyLabel}

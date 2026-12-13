@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { AttributionControl, Map, Marker, ScaleControl, type MapGeoJSONFeature } from 'maplibre-gl'
+import { AttributionControl, Map, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
 import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
 import { LocationPopup } from './LocationPopup'
+import { PlaceSearch } from './PlaceSearch'
+import { indexPlaces, type Place, type PlaceIndex } from './places'
 
 function coordinates({ lat, lng }: { lat: number; lng: number }) {
   return `${Math.abs(lat).toFixed(4)}\u00b0 ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}\u00b0 ${lng < 0 ? 'W' : 'E'}`
@@ -18,7 +20,8 @@ export default function App() {
   const [view, setView] = useState(home)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
-  const [selection, setSelection] = useState<{ map: Map; feature: MapGeoJSONFeature } | null>(null)
+  const [selection, setSelection] = useState<{ map: Map; place: Place } | null>(null)
+  const [places, setPlaces] = useState<PlaceIndex | null>(null)
 
   useEffect(() => {
     let instance: Map
@@ -34,16 +37,24 @@ export default function App() {
     }
     map.current = instance
     instance.on('style.load', () => addLandmarkIcons(instance))
+    instance.once('load', async () => {
+      const data = await instance.getSource<GeoJSONSource>('landmarks')?.getData()
+      if (map.current === instance && data?.type === 'FeatureCollection') {
+        setPlaces(indexPlaces(data.features.map((feature: { properties: Place }) => feature.properties)))
+      }
+    })
     instance.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
     instance.addControl(new AttributionControl({ compact: false }))
 
-    const clickable = ['landmarks', 'pois']
+    const clickable = ['landmarks', 'settlements', 'pois']
     instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })
     instance.on('mouseleave', clickable, () => { instance.getCanvas().style.cursor = '' })
     instance.on('click', event => {
       const { x, y } = event.point
       const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
-      setSelection(feature?.geometry.type === 'Point' ? { map: instance, feature } : null)
+      if (feature?.geometry.type !== 'Point') return setSelection(null)
+      const [lng, lat] = feature.geometry.coordinates
+      setSelection({ map: instance, place: { lng, lat, kind: 'place', ...feature.properties } })
     })
 
     const syncView = () => setView({
@@ -71,6 +82,14 @@ export default function App() {
       map.current = null
     }
   }, [])
+
+  function showPlace(place: Place) {
+    const instance = map.current
+    if (!instance) return
+    setLocationError('')
+    instance.easeTo({ center: [place.lng, place.lat], zoom: place.kind === 'city' ? 12 : 15, duration: 650 })
+    setSelection({ map: instance, place })
+  }
 
   function locate() {
     const instance = map.current
@@ -128,6 +147,7 @@ export default function App() {
           <p>Dali, Yunnan, China</p>
         </div>
       </header>
+      <PlaceSearch index={places} onSelect={showPlace} />
 
       <div className="controls" role="group" aria-label="Map controls">
         <div className="panel zoom">

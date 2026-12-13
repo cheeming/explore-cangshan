@@ -1,4 +1,12 @@
 {
+  "city": { "label": "City", "zoom": 9 },
+  "town": { "label": "Town", "zoom": 10 },
+  "village": { "label": "Village", "zoom": 11 },
+  "hamlet": { "label": "Hamlet", "zoom": 12 },
+  "locality": { "label": "Locality", "zoom": 12 },
+  "neighbourhood": { "label": "Neighbourhood", "zoom": 13 },
+  "quarter": { "label": "Quarter", "zoom": 13 },
+  "suburb": { "label": "Suburb", "zoom": 13 },
   "peak": { "label": "Mountain peak", "zoom": 11, "icon": "summit" },
   "saddle": { "label": "Mountain pass", "zoom": 13, "icon": "summit" },
   "place_of_worship": { "label": "Place of worship", "zoom": 12, "icon": "temple" },

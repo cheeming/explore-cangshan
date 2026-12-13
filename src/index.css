@@ -31,6 +31,45 @@ header {
 h1 { font-size: 21px; letter-spacing: -.65px; line-height: 1.25; font-weight: 800; }
 header p { font-size: 13px; font-weight: 550; color: #596865; margin-top: 2px; }
 
+.place-search {
+  position: absolute;
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 350px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.place-search:focus-within { outline: 2px solid #105948; }
+.search-field, .place-search [role=option] { display: flex; align-items: center; gap: 11px; padding: 0 15px; }
+.search-field { height: 48px; color: #105948; }
+.search-field input { flex: 1; min-width: 0; font: inherit; color: #192e2b; border: 0; outline: none; padding: 0; }
+.search-field button { display: grid; place-items: center; height: 42px; width: 36px; margin-right: -10px; }
+.place-search [role=listbox] { max-height: min(52dvh, 365px); overflow-y: auto; overscroll-behavior: contain; }
+.place-search [role=option] {
+  width: 100%;
+  text-align: left;
+  padding-block: 10px;
+  border-top: 1px solid #e4ebe7;
+  overflow-wrap: anywhere;
+}
+.place-search [role=option] svg { flex-shrink: 0; color: #105948; }
+.place-search [role=option]:hover, .place-search [aria-selected=true] { background: #eef6f2; }
+.place-search strong { margin-right: 4px; }
+.place-search small { display: block; margin-top: 3px; color: #596865; font-variant-numeric: tabular-nums; }
+.place-search [role=status] { padding: 10px 15px 15px; color: #596865; }
+
+@media (max-width: 850px) {
+  .place-search {
+    left: var(--left);
+    transform: none;
+    top: calc(var(--top) + 84px);
+    width: min(350px, 100% - var(--left) - 76px);
+  }
+  .search-field input { font-size: 16px; }
+  .search-field input::placeholder { font-size: 13px; }
+}
+
 .controls {
   position: absolute;
   top: var(--top);
@@ -149,6 +188,8 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   header img { width: 39px; height: 39px; }
   h1 { font-size: 18px; }
   header p, .readout { font-size: 12px; }
+  .place-search { top: calc(var(--top) + 70px); }
+  .search-field { height: 44px; }
   .readout { padding: 9px 11px; gap: 6px; }
   .controls { gap: 8px; }
   .map .maplibregl-ctrl-scale { margin-bottom: calc(var(--bottom) + 44px); }

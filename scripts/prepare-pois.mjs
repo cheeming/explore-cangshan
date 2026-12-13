@@ -20,41 +20,49 @@ for (let x = tileX(minLon); x <= tileX(maxLon); x++) {
   for (let y = tileY(maxLat); y <= tileY(minLat); y++) {
     const tile = await map.getZxy(z, x, y)
     if (!tile) continue
-    const { pois } = new VectorTile(new Pbf(new Uint8Array(tile.data))).layers
-    if (!pois) continue
-    for (let i = 0; i < pois.length; i++) {
-      const feature = pois.feature(i)
-      const p = feature.properties
-      if (feature.type !== 1 || !Object.hasOwn(landmarks, p.kind)) continue
-      const { geometry } = feature.toGeoJSON(x, y, z)
-      if (geometry.type !== 'Point') continue
-      const [lng, lat] = geometry.coordinates
-      if (lng < minLon || lng > maxLon || lat < minLat || lat > maxLat) continue
-
-      // Buffered tiles can include the same landmark on both sides of a seam.
-      geometry.coordinates = [Number(lng.toFixed(6)), Number(lat.toFixed(6))]
-      const key = feature.id ?? `${p.kind}:${geometry.coordinates}`
-      if (points.has(key)) continue
-      const name = p['name:zh-Hans'] || p['name:zh'] || p.name || p['name:en']
-      const reading = name && /\p{Script=Han}/u.test(name) ? pinyin(name) : undefined
-      const elevation = Number.isFinite(p.elevation) ? p.elevation : undefined
-      const majorPeak = p.kind === 'peak' && name && elevation >= 3600
-      const minZoom = majorPeak ? 10 : landmarks[p.kind].zoom
-      const properties = {
-        kind: p.kind, icon: `hike-${landmarks[p.kind].icon}`, name, elevation,
-        pinyin: reading && reading[0].toUpperCase() + reading.slice(1),
-        // MapLibre quantizes rendered geometry to the current tile grid.
-        lng: geometry.coordinates[0], lat: geometry.coordinates[1],
-        english: p['name:en'] !== name ? p['name:en'] : undefined,
-        minZoom: !name && p.kind === 'attraction' ? 14 : minZoom,
+    const { layers } = new VectorTile(new Pbf(new Uint8Array(tile.data)))
+    for (const source of ['pois', 'places']) {
+      const layer = layers[source]
+      if (!layer) continue
+      for (let i = 0; i < layer.length; i++) {
+        addPoint(layer.feature(i), source, x, y)
       }
-      points.set(key, { type: 'Feature', geometry, properties })
     }
   }
+}
+
+function addPoint(feature, source, x, y) {
+  const p = feature.properties
+  const kind = source === 'places' ? p.kind_detail : p.kind
+  if (feature.type !== 1 || !Object.hasOwn(landmarks, kind)) return
+  const { geometry } = feature.toGeoJSON(x, y, z)
+  if (geometry.type !== 'Point') return
+  const [lng, lat] = geometry.coordinates
+  if (lng < minLon || lng > maxLon || lat < minLat || lat > maxLat) return
+
+  // Buffered tiles can include the same point on both sides of a seam.
+  geometry.coordinates = [Number(lng.toFixed(6)), Number(lat.toFixed(6))]
+  const key = `${source}:${feature.id ?? `${kind}:${geometry.coordinates}`}`
+  if (points.has(key)) return
+  const name = p['name:zh-Hans'] || p['name:zh'] || p.name || p['name:en']
+  if (source === 'places' && !name) return
+  const reading = name && /\p{Script=Han}/u.test(name) ? pinyin(name) : undefined
+  const elevation = Number.isFinite(p.elevation) ? p.elevation : undefined
+  const majorPeak = kind === 'peak' && name && elevation >= 3600
+  const { icon, zoom } = landmarks[kind]
+  const properties = {
+    kind, icon: icon ? `hike-${icon}` : undefined, name, elevation,
+    // The archive's Daboqing uses the local reading of the final character.
+    pinyin: name === '大波箐' ? 'Dà bō qìng' : reading && reading[0].toUpperCase() + reading.slice(1),
+    lng: geometry.coordinates[0], lat: geometry.coordinates[1],
+    english: p['name:en'] !== name ? p['name:en'] : undefined,
+    minZoom: majorPeak ? 10 : !name && kind === 'attraction' ? 14 : zoom,
+  }
+  points.set(key, { type: 'Feature', geometry, properties })
 }
 
 if (!points.size) throw new Error('No landmarks found in the regional archive')
 const output = 'public/maps/cangshan-pois.geojson'
 await writeFile(`${output}.tmp`, JSON.stringify({ type: 'FeatureCollection', features: [...points.values()] }))
 await rename(`${output}.tmp`, output)
-console.log(`Extracted ${points.size} landmarks from zoom ${z} into ${output}`)
+console.log(`Extracted ${points.size} landmarks and settlements from zoom ${z} into ${output}`)

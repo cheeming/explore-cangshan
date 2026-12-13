@@ -16,6 +16,10 @@ Open the URL Vite prints (normally http://localhost:5173). Drag to pan, scroll o
 
 Tap the target to request your current location and center the map on the blue dot. This requires HTTPS or localhost and browser permission. The dot marks the last successful fix, not live tracking. Tap again to refresh it. Locations outside the regional map leave the view unchanged.
 
+Search the local settlement and hiking landmark data by Chinese name, Pinyin with or without tones, English name, or decimal latitude and longitude. For example, `大波箐村`, `大波箐`, `Dà bō qìng` and `daboqing` all find the same village. `25.57140, 100.13900` opens that coordinate. Choose a result or use the arrow keys and Enter. Search works even when a label is hidden and does not send queries to a server.
+
+Settlement labels start at zoom 9 for cities, 10 for towns, 11 for villages, 12 for hamlets and localities, and 13 for neighbourhoods. Tap a label to see its details.
+
 Select a landmark or basemap POI to see its details and copy its coordinates. Named peaks at or above 3,600 m appear from zoom 10. Zoom in for more peaks and attractions (11), places of worship and viewpoints (12), then springs, campsites and shelters (13). Labels are spaced to avoid overlap. Dashed rust lines indicate mapped paths, footways, steps and bridleways where available, not verified hiking routes.
 
 ## Map data
