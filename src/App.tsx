@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AttributionControl, Map, Marker, Popup, ScaleControl, type MapGeoJSONFeature } from 'maplibre-gl'
+import { AttributionControl, Map, Marker, ScaleControl, type MapGeoJSONFeature } from 'maplibre-gl'
 import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
@@ -37,21 +37,10 @@ export default function App() {
     instance.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
     instance.addControl(new AttributionControl({ compact: false }))
 
-    const pin = document.createElement('button')
-    pin.className = 'pin'
-    pin.setAttribute('aria-label', 'Cangshan location')
-    const marker = new Marker({ element: pin, anchor: 'bottom' })
-      .setLngLat(home.center)
-      .setPopup(new Popup({ offset: 50, focusAfterOpen: false })
-        .setHTML(`<strong>Cangshan</strong><br>${coordinates(home.center)}`))
-      .addTo(instance)
-
     const clickable = ['landmarks', 'pois']
     instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })
     instance.on('mouseleave', clickable, () => { instance.getCanvas().style.cursor = '' })
-    pin.addEventListener('click', () => setSelection(null))
     instance.on('click', event => {
-      if (pin.contains(event.originalEvent.target as Node)) return
       const { x, y } = event.point
       const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
       setSelection(feature?.geometry.type === 'Point' ? { map: instance, feature } : null)
@@ -78,7 +67,6 @@ export default function App() {
       document.removeEventListener('fullscreenchange', syncFullscreen)
       userMarker.current?.remove()
       userMarker.current = null
-      marker.remove()
       instance.remove()
       map.current = null
     }

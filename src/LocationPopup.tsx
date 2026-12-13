@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Popup, type Map, type MapGeoJSONFeature } from 'maplibre-gl'
-import { Check, Copy, ExternalLink } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import landmarks from './config/landmarks.json'
 
 type Props = {
@@ -49,8 +49,5 @@ export function LocationPopup({ map, feature, onClose }: Props) {
     <button onClick={copy} aria-live="polite">
       {copyLabel === 'Copied' ? <Check size={15} /> : <Copy size={15} />}{copyLabel}
     </button>
-    <a href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`} target="_blank" rel="noopener noreferrer">
-      <ExternalLink size={15} /> View on OpenStreetMap
-    </a>
   </>, body)
 }
