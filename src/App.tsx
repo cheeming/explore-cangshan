@@ -59,7 +59,7 @@ export default function App() {
 
     const syncView = () => setView({
       center: instance.getCenter().wrap(), zoom: instance.getZoom(),
-      bearing: instance.getBearing(), pitch: instance.getPitch(),
+      bearing: instance.getBearing(),
     })
     syncView()
     instance.on('move', syncView)
@@ -156,8 +156,8 @@ export default function App() {
           <button aria-label="Zoom out" title="Zoom out" disabled={view.zoom <= limits.minZoom}
             onClick={() => map.current?.zoomOut()}><Minus /></button>
         </div>
-        <button className="panel compass" aria-label="Reset north" title="Reset north and tilt"
-          onClick={() => map.current?.resetNorthPitch()}>
+        <button className="panel compass" aria-label="Reset north" title="Reset north"
+          onClick={() => map.current?.resetNorth()}>
           <svg viewBox="0 0 32 32" style={{ transform: `rotate(${-view.bearing}deg)` }} aria-hidden="true">
             <path d="M16 1 22 16H10Z" fill="#e35542" />
             <path d="M16 31 22 16H10Z" fill="#3d514f" />

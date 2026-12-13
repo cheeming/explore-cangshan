@@ -7,12 +7,14 @@ export const home = {
   center: { lng: 100.10, lat: 25.70 },
   zoom: 10,
   bearing: 0,
-  pitch: 0,
 }
 
 export const limits = {
   minZoom: 9,
   maxZoom: 18,
+  maxPitch: 0,
+  pitchWithRotate: false,
+  touchPitch: false,
   maxBounds: [region.west, region.south, region.east, region.north],
 } satisfies Partial<MapOptions>
 

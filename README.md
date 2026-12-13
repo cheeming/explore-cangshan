@@ -12,7 +12,7 @@ npm run prepare:map
 npm run dev
 ```
 
-Open the URL Vite prints (normally http://localhost:5173). Drag to pan, scroll or pinch to zoom, and right-drag or use two fingers to rotate. The compass restores north and resets tilt. Coordinates refer to the center of the viewport.
+Open the URL Vite prints (normally http://localhost:5173). Drag to pan, scroll or pinch to zoom, and right-drag or use two fingers to rotate. The map stays flat. The compass restores north. Coordinates refer to the center of the viewport.
 
 Tap the target to request your current location and center the map on the blue dot. This requires HTTPS or localhost and browser permission. The dot marks the last successful fix, not live tracking. Tap again to refresh it. Locations outside the regional map leave the view unchanged.
 
