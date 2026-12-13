@@ -22,16 +22,14 @@ pmtiles extract "https://build.protomaps.com/$build" "$work/cangshan.pmtiles" \
   --bbox="$bbox" --maxzoom=15
 pmtiles verify "$work/cangshan.pmtiles"
 
-revision=028c18f713baecad011301ff7a69acc39bcc2ae7
+revision=$(node --input-type=module -e "import { revision } from './scripts/map-assets.mjs'; console.log(revision)")
 assets=".map-cache/$revision.tar.gz"
 if [[ ! -s "$assets" ]]; then
   curl -fsSL --retry 3 "https://codeload.github.com/protomaps/basemaps-assets/tar.gz/$revision" -o "$work/styles.tar.gz"
   mv "$work/styles.tar.gz" "$assets"
 fi
-tar -xzf "$assets" -C "$work" --strip-components=1 \
-  "basemaps-assets-$revision/fonts" "basemaps-assets-$revision/sprites/v4"
+tar -xzf "$assets" -C "$work" --strip-components=1 "basemaps-assets-$revision/sprites/v4"
 mkdir -p public/maps/sprites
-cp -R "$work/fonts" public/maps/
 cp "$work"/sprites/v4/light* public/maps/sprites/
 mv "$work/cangshan.pmtiles" public/maps/
 node scripts/check-map.mjs

@@ -70,6 +70,17 @@ button {
 }
 
 .controls svg { width: 22px; height: 22px; }
+.locating { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.user-location {
+  width: 14px;
+  height: 14px;
+  border: 3px solid white;
+  border-radius: 50%;
+  background: #1474db;
+  box-shadow: 0 0 0 7px #1474db30, 0 1px 5px #142d4c66;
+  pointer-events: none;
+}
 .zoom svg { width: 24px; height: 24px; }
 .compass svg { width: 29px; height: 29px; }
 .controls button:disabled { color: #9eaba4; cursor: default; }

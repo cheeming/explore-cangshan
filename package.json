@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare:map": "bash scripts/prepare-map.sh",
+    "prepare:fonts": "node scripts/prepare-fonts.mjs",
     "prepare:pois": "node scripts/prepare-pois.mjs",
     "predev": "node scripts/check-map.mjs",
     "prebuild": "node scripts/check-map.mjs",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AttributionControl, Map, Marker, Popup, ScaleControl, type MapGeoJSONFeature } from 'maplibre-gl'
-import { Crosshair, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
+import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
 import { LocationPopup } from './LocationPopup'
@@ -12,6 +12,9 @@ function coordinates({ lat, lng }: { lat: number; lng: number }) {
 export default function App() {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
+  const userMarker = useRef<Marker | null>(null)
+  const [locating, setLocating] = useState(false)
+  const [locationError, setLocationError] = useState('')
   const [view, setView] = useState(home)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
@@ -73,13 +76,58 @@ export default function App() {
     document.addEventListener('fullscreenchange', syncFullscreen)
     return () => {
       document.removeEventListener('fullscreenchange', syncFullscreen)
+      userMarker.current?.remove()
+      userMarker.current = null
       marker.remove()
       instance.remove()
       map.current = null
     }
   }, [])
 
+  function locate() {
+    const instance = map.current
+    if (!instance || locating) return
+    if (!navigator.geolocation) {
+      setLocationError(window.isSecureContext ? 'Location is unavailable in this browser.' : 'Open this map over HTTPS to use your location.')
+      return
+    }
+
+    setLocationError('')
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (map.current !== instance) return
+      setLocating(false)
+      const center = { lng: coords.longitude, lat: coords.latitude }
+      const bounds = instance.getMaxBounds()
+      if (bounds && !bounds.contains(center)) {
+        userMarker.current?.remove()
+        userMarker.current = null
+        setLocationError('Your location is outside the Cangshan and Dali map area.')
+        return
+      }
+
+      setSelection(null)
+      if (!userMarker.current) {
+        const dot = document.createElement('div')
+        dot.className = 'user-location'
+        dot.setAttribute('role', 'img')
+        dot.setAttribute('aria-label', 'Your location')
+        userMarker.current = new Marker({ element: dot }).setLngLat(center).addTo(instance)
+      } else {
+        userMarker.current.setLngLat(center)
+      }
+      instance.easeTo({ center, zoom: Math.max(instance.getZoom(), 15) })
+    }, err => {
+      if (map.current !== instance) return
+      setLocating(false)
+      setLocationError(err.code === 1 ? 'Allow location access in your browser settings and try again.'
+        : err.code === 3 ? 'Location request timed out. Try again.'
+        : 'Location unavailable. Check your device location settings and try again.')
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+  }
+
   const fullscreenLabel = fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'
+  const locationLabel = locating ? 'Finding your location' : 'Recenter on my location'
 
   return (
     <main>
@@ -108,8 +156,10 @@ export default function App() {
             <path d="M16 1 22 16 16 31Z" fill="#000" opacity=".17" />
           </svg>
         </button>
-        <button className="panel" aria-label="Recenter on Cangshan" title="Recenter on Cangshan"
-          onClick={() => map.current?.easeTo(home)}><LocateFixed /></button>
+        <button className="panel" aria-label={locationLabel} title={locationLabel}
+          disabled={locating} aria-busy={locating} onClick={locate}>
+          {locating ? <LoaderCircle className="locating" /> : <LocateFixed />}
+        </button>
         {document.fullscreenEnabled && (
           <button className="panel" aria-label={fullscreenLabel} title={fullscreenLabel}
             onClick={() => fullscreen ? document.exitFullscreen() : document.documentElement.requestFullscreen()}>
@@ -123,6 +173,7 @@ export default function App() {
         <span>Zoom {Number(view.zoom.toFixed(1))}</span>
       </div>
       {error && <div className="panel error" role="alert">{error} <button onClick={() => location.reload()}>Reload</button></div>}
+      {!error && locationError && <div className="panel error" role="alert">{locationError} <button onClick={() => setLocationError('')}>Dismiss</button></div>}
     </main>
   )
 }

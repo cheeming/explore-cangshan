@@ -12,7 +12,9 @@ npm run prepare:map
 npm run dev
 ```
 
-Open the URL Vite prints (normally http://localhost:5173). Drag to pan, scroll or pinch to zoom, and right-drag or use two fingers to rotate. The compass restores north and resets tilt. The target returns to the starting view, not your GPS location. Coordinates refer to the center of the viewport.
+Open the URL Vite prints (normally http://localhost:5173). Drag to pan, scroll or pinch to zoom, and right-drag or use two fingers to rotate. The compass restores north and resets tilt. Coordinates refer to the center of the viewport.
+
+Tap the target to request your current location and center the map on the blue dot. This requires HTTPS or localhost and browser permission. The dot marks the last successful fix, not live tracking. Tap again to refresh it. Locations outside the regional map leave the view unchanged.
 
 Select a landmark or basemap POI to see its details, copy its coordinates or open the location on OpenStreetMap. Named peaks at or above 3,600 m appear from zoom 10. Zoom in for more peaks and attractions (11), places of worship and viewpoints (12), then springs, campsites and shelters (13). Labels are spaced to avoid overlap. Dashed rust lines indicate mapped paths, footways, steps and bridleways where available, not verified hiking routes.
 
@@ -21,6 +23,8 @@ Select a landmark or basemap POI to see its details, copy its coordinates or ope
 `npm run prepare:map` needs internet access. It extracts the region in `src/config/region.json` from the latest [Protomaps v4 basemap](https://docs.protomaps.com/basemaps/downloads) through zoom 15 and verifies the archive. The script also caches a pinned Protomaps font and sprite bundle. Generated files in `public/maps/` and `.map-cache/` are ignored by Git. Rerun preparation to refresh the data or after changing the region, then rebuild. Ordinary builds do not fetch map data.
 
 `npm run prepare:pois` rebuilds `public/maps/cangshan-pois.geojson` from the local archive without a download. Map preparation, `dev` and `build` run this extraction automatically if the overlay is missing or older than the archive, extractor or landmark configuration. Categories and zoom thresholds are in `src/config/landmarks.json`. Names and elevations are included only where the source provides them. Tone-marked Pinyin is generated locally from Chinese landmark names during extraction. Pronunciations may differ from local usage.
+
+`npm run prepare:fonts` scans regional map labels and the landmark overlay, then extracts only the needed Noto Sans Regular, Medium and Italic glyph ranges from the cached bundle. Map preparation, `dev` and `build` do this automatically when the overlay changes. The full bundle stays in `.map-cache/`, outside the deployment. MapLibre draws Chinese characters using device fonts.
 
 The browser needs WebGL 2 and access to the app host only. MapLibre requests byte ranges of `maps/cangshan.pmtiles` and loads glyphs and sprites from the same origin. The map style, camera and display zoom limits are in `src/config/map.ts`. Zoom levels above 15 magnify the existing detail. Keep the Protomaps and OpenStreetMap attribution visible. This is self-hosting, not a disconnected browser cache: visitors still need to reach your website.
 

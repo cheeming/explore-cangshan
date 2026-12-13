@@ -1,8 +1,8 @@
 import { existsSync, statSync } from 'node:fs'
+import { requiredRanges, weights } from './map-assets.mjs'
 
 const files = [
   'cangshan.pmtiles',
-  ...['Regular', 'Medium', 'Italic'].map(weight => `fonts/Noto Sans ${weight}/0-255.pbf`),
   ...['.json', '.png', '@2x.json', '@2x.png'].map(suffix => `sprites/light${suffix}`),
 ]
 for (const file of files) {
@@ -16,4 +16,12 @@ const overlay = 'public/maps/cangshan-pois.geojson'
 const inputs = ['public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json']
 if (!existsSync(overlay) || inputs.some(file => statSync(file).mtimeMs > statSync(overlay).mtimeMs)) {
   await import('./prepare-pois.mjs')
+}
+
+const fonts = 'public/maps/fonts'
+const fontInputs = [overlay, 'scripts/prepare-fonts.mjs', 'scripts/map-assets.mjs']
+const missingFonts = weights.some(weight => requiredRanges.some(start =>
+  !existsSync(`${fonts}/Noto Sans ${weight}/${start}-${start + 255}.pbf`)))
+if (missingFonts || !existsSync(`${fonts}/OFL.txt`) || fontInputs.some(file => statSync(file).mtimeMs > statSync(fonts).mtimeMs)) {
+  await import('./prepare-fonts.mjs')
 }
