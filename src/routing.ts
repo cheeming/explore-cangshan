@@ -2,12 +2,25 @@ import TinyQueue from 'tinyqueue'
 
 export type Point = [number, number] // longitude, latitude
 type Edge = [number, number, string, boolean] // from, to, highway, one-way on foot
-export type Network = { nodes: Point[]; edges: Edge[] }
+type NetworkNode = [number, number, (number | null)?]
+export type Network = { nodes: NetworkNode[]; edges: Edge[] }
+export type ProfilePoint = { point: Point; distance: number; elevation: number | null }
+export type ElevationStats = {
+  ascent: number
+  descent: number
+  start: number | null
+  end: number | null
+  min: number
+  max: number
+  coverage: number
+}
 export type Route = {
   line: Point[]
   distance: number
   offsets: [number, number]
   breakdown: { paths: number; tracks: number; roads: number }
+  profile: ProfilePoint[]
+  elevation: ElevationStats | null
 }
 export type RouteResult = { route: Route } | { error: string }
 
@@ -20,7 +33,7 @@ const profile: Record<string, [number, keyof Route['breakdown']]> = {
 const snapLimit = 150
 const rad = Math.PI / 180
 
-function metres(a: Point, b: Point) {
+function metres(a: { 0: number; 1: number }, b: { 0: number; 1: number }) {
   const h = Math.sin((b[1] - a[1]) * rad / 2) ** 2 +
     Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2
   return 12742000 * Math.asin(Math.sqrt(h))
@@ -28,7 +41,7 @@ function metres(a: Point, b: Point) {
 
 // Split a private copy of the nearest segment. A second snap can then land on
 // either half of the same segment without losing its pedestrian direction.
-function snap(nodes: Point[], edges: Edge[], point: Point) {
+function snap(nodes: NetworkNode[], edges: Edge[], point: Point) {
   const scale = Math.cos(point[1] * rad)
   const radius = snapLimit / 110000
   let best = -1, offset = Infinity, fraction = 0
@@ -52,7 +65,11 @@ function snap(nodes: Point[], edges: Edge[], point: Point) {
   if (offset > snapLimit) return null
   const [a, b, kind, oneWay] = edges[best]
   if (fraction === 0 || fraction === 1) return { id: fraction === 0 ? a : b, offset }
-  const id = nodes.push(projected) - 1
+  const startElevation = nodes[a][2]
+  const endElevation = nodes[b][2]
+  const elevation = Number.isFinite(startElevation) && Number.isFinite(endElevation)
+    ? startElevation! + (endElevation! - startElevation!) * fraction : null
+  const id = nodes.push([projected[0], projected[1], elevation]) - 1
   edges[best] = [a, id, kind, oneWay]
   edges.push([id, b, kind, oneWay])
   return { id, offset }
@@ -101,24 +118,130 @@ export function findRoute(network: Network, start: Point, end: Point): RouteResu
   }
   if (previous[to.id] < 0) return { error: 'No connected walking route found. Try another start or end.' }
 
-  const line = [nodes[to.id]]
-  const breakdown = { paths: 0, tracks: 0, roads: 0 }
+  const reverseIds = [to.id]
+  const reverseArcs: number[] = []
   let id = to.id
   while (id !== from.id) {
     const arc = previous[id]
-    const [a, b, kind] = edges[arc >> 1]
-    breakdown[profile[kind][1]] += metres(nodes[a], nodes[b])
+    if (arc < 0) return { error: 'No connected walking route found. Try another start or end.' }
+    reverseArcs.push(arc)
+    const [a, b] = edges[arc >> 1]
     id = arc % 2 ? b : a
-    line.push(nodes[id])
+    reverseIds.push(id)
+  }
+  const ids = reverseIds.reverse()
+  const arcs = reverseArcs.reverse()
+  const breakdown = { paths: 0, tracks: 0, roads: 0 }
+  const profileData: ProfilePoint[] = [{
+    point: [nodes[ids[0]][0], nodes[ids[0]][1]],
+    distance: 0,
+    elevation: Number.isFinite(nodes[ids[0]][2]) ? nodes[ids[0]][2]! : null,
+  }]
+  let routeDistance = 0
+  for (let i = 0; i < arcs.length; i++) {
+    const arc = arcs[i]
+    const [, , kind] = edges[arc >> 1]
+    const fromId = ids[i], toId = ids[i + 1]
+    const segmentDistance = metres(nodes[fromId], nodes[toId])
+    breakdown[profile[kind][1]] += segmentDistance
+    routeDistance += segmentDistance
+    profileData.push({
+      point: [nodes[toId][0], nodes[toId][1]],
+      distance: routeDistance,
+      elevation: Number.isFinite(nodes[toId][2]) ? nodes[toId][2]! : null,
+    })
   }
   const distance = breakdown.paths + breakdown.tracks + breakdown.roads
-  return { route: { line: line.reverse(), distance, offsets: [from.offset, to.offset], breakdown } }
+  return {
+    route: {
+      line: profileData.map(sample => sample.point),
+      distance,
+      offsets: [from.offset, to.offset],
+      breakdown,
+      profile: profileData,
+      elevation: summarizeElevation(profileData),
+    },
+  }
+}
+
+function summarizeElevation(profile: ProfilePoint[]): ElevationStats | null {
+  const valid = profile.filter(sample => sample.elevation !== null)
+  if (valid.length < 2) return null
+
+  const smooth = profile.map((sample, index) => {
+    if (sample.elevation === null) return null
+    let sum = 0, count = 0
+    for (let i = index; i >= 0 && sample.distance - profile[i].distance <= 30; i--) {
+      const elevation = profile[i].elevation
+      if (elevation !== null) { sum += elevation; count++ }
+    }
+    for (let i = index + 1; i < profile.length && profile[i].distance - sample.distance <= 30; i++) {
+      const elevation = profile[i].elevation
+      if (elevation !== null) { sum += elevation; count++ }
+    }
+    return sum / count
+  })
+  let ascent = 0, descent = 0
+  let index = 0
+  while (index < smooth.length) {
+    while (index < smooth.length && smooth[index] === null) index++
+    if (index === smooth.length) break
+    let anchor = smooth[index]!, extreme = anchor, direction = 0
+    for (index++; index < smooth.length && smooth[index] !== null; index++) {
+      const value = smooth[index]!
+      if (direction === 0) {
+        if (value >= extreme) extreme = value
+        else if (extreme - value >= 5) {
+          anchor = extreme
+          extreme = value
+          direction = -1
+        }
+        if (direction === 0 && extreme - anchor >= 5) direction = 1
+      } else if (direction > 0) {
+        if (value >= extreme) extreme = value
+        else if (extreme - value >= 5) {
+          if (extreme - anchor >= 5) ascent += extreme - anchor
+          anchor = extreme
+          extreme = value
+          direction = -1
+        }
+      } else {
+        if (value <= extreme) extreme = value
+        else if (value - extreme >= 5) {
+          if (anchor - extreme >= 5) descent += anchor - extreme
+          anchor = extreme
+          extreme = value
+          direction = 1
+        }
+      }
+    }
+    if (direction > 0 && extreme - anchor >= 5) ascent += extreme - anchor
+    if (direction < 0 && anchor - extreme >= 5) descent += anchor - extreme
+  }
+
+  let min = Infinity, max = -Infinity
+  for (const { elevation } of valid) {
+    min = Math.min(min, elevation!)
+    max = Math.max(max, elevation!)
+  }
+  return {
+    ascent: Math.round(ascent),
+    descent: Math.round(descent),
+    start: profile[0].elevation === null ? null : Math.round(profile[0].elevation),
+    end: profile.at(-1)!.elevation === null ? null : Math.round(profile.at(-1)!.elevation!),
+    min: Math.round(min),
+    max: Math.round(max),
+    coverage: valid.length / profile.length,
+  }
 }
 
 export function toGpx(route: Route) {
-  const points = route.line.map(([lng, lat]) => `<trkpt lat="${lat}" lon="${lng}"/>`).join('\n')
+  const points = route.profile.map(({ point: [lng, lat], elevation }) =>
+    elevation === null
+      ? `<trkpt lat="${lat}" lon="${lng}"/>`
+      : `<trkpt lat="${lat}" lon="${lng}"><ele>${Math.round(elevation)}</ele></trkpt>`).join('\n')
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Explore Cangshan" xmlns="http://www.topografix.com/GPX/1/1">
-<metadata><desc>OSM contributors, ODbL. Unverified walking route; check access and conditions.</desc></metadata>
+<metadata><desc>OpenStreetMap contributors, ODbL 1.0. Elevation produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Unverified walking route; check access and conditions.</desc></metadata>
 <trk><name>Cangshan walk</name><trkseg>${points}</trkseg></trk></gpx>`
 }

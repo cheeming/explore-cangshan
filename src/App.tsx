@@ -46,7 +46,10 @@ export default function App() {
       }
     })
     instance.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
-    instance.addControl(new AttributionControl({ compact: false }))
+    instance.addControl(new AttributionControl({
+      compact: false,
+      customAttribution: '<a href="https://registry.opendata.aws/copernicus-dem/" title="Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.">Elevation data: Copernicus DEM</a>',
+    }))
 
     const clickable = ['landmarks', 'settlements', 'pois']
     instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })

@@ -5,10 +5,13 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { readOsmPbf } from '@osmix/pbf'
 import { accessible, walkableWay } from './walking.mjs'
+import { elevationFile, loadElevationGrid } from './elevation.mjs'
 import region from '../src/config/region.json' with { type: 'json' }
 
 const cache = '.map-cache/yunnan.osm.pbf'
 const output = 'public/maps/cangshan-routing.bin'
+const elevation = loadElevationGrid()
+if (!elevation) throw new Error(`Missing ${elevationFile}. Run npm run prepare:elevation first.`)
 await mkdir('.map-cache', { recursive: true })
 await mkdir('public/maps', { recursive: true })
 if (!existsSync(cache) || process.argv.includes('--refresh')) {
@@ -29,6 +32,12 @@ const local = new Map()
 const nodes = []
 const edges = []
 const decoder = new TextDecoder()
+const rad = Math.PI / 180
+function metres(a, b) {
+  const h = Math.sin((b[1] - a[1]) * rad / 2) ** 2 +
+    Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2
+  return 12742000 * Math.asin(Math.sqrt(h))
+}
 for await (const block of blocks) {
   const strings = block.stringtable.map(bytes => decoder.decode(bytes))
   const scale = block.granularity ?? 1e7
@@ -74,10 +83,21 @@ for await (const block of blocks) {
         const current = local.get(ref)
         if (previous && current && previous !== current) {
           for (const node of [previous, current]) {
-            node.index ??= nodes.push([node.lng, node.lat]) - 1
+            node.index ??= nodes.push([node.lng, node.lat, elevation.sample(node.lng, node.lat)]) - 1
           }
           const a = previous.index, b = current.index
-          edges.push([forward ? a : b, forward ? b : a, t.highway, !(forward && backward)])
+          const distance = metres(nodes[a], nodes[b])
+          const divisions = Math.ceil(distance / 30)
+          let last = a
+          for (let j = 1; j < divisions; j++) {
+            const fraction = j / divisions
+            const lng = nodes[a][0] + (nodes[b][0] - nodes[a][0]) * fraction
+            const lat = nodes[a][1] + (nodes[b][1] - nodes[a][1]) * fraction
+            const next = nodes.push([lng, lat, elevation.sample(lng, lat)]) - 1
+            edges.push([forward ? last : next, forward ? next : last, t.highway, !(forward && backward)])
+            last = next
+          }
+          edges.push([forward ? last : b, forward ? b : last, t.highway, !(forward && backward)])
         }
         // Never join across a missing, blocked or out-of-bounds node.
         previous = current
@@ -86,8 +106,12 @@ for await (const block of blocks) {
   }
 }
 if (!edges.length) throw new Error('No walkable segments found in this region')
-const graph = { nodes, edges, attribution: 'OpenStreetMap contributors, ODbL 1.0, via Geofabrik' }
+const graph = {
+  nodes, edges,
+  attribution: 'OpenStreetMap contributors, ODbL 1.0, via Geofabrik; produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.',
+}
 const bytes = gzipSync(JSON.stringify(graph))
 await writeFile(`${output}.tmp`, bytes)
 await rename(`${output}.tmp`, output)
-console.log(`Wrote ${nodes.length} nodes, ${edges.length} segments, ${bytes.length} bytes to ${output}`)
+const covered = nodes.reduce((count, node) => count + Number(node[2] !== null), 0)
+console.log(`Wrote ${nodes.length} nodes, ${edges.length} segments, ${(100 * covered / nodes.length).toFixed(2)}% with elevation, ${bytes.length} bytes to ${output}`)

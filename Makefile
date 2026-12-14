@@ -2,6 +2,7 @@ setup:
 	npm ci
 
 prepare:
+	npm run prepare:elevation
 	npm run prepare:map
 	npm run prepare:routing
 

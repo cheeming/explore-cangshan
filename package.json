@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare:map": "bash scripts/prepare-map.sh",
+    "prepare:elevation": "node scripts/prepare-elevation.mjs",
     "prepare:routing": "node scripts/prepare-routing.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "prepare:fonts": "node scripts/prepare-fonts.mjs",
@@ -36,6 +37,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.0.0",
     "eslint": "^9.39.0",
+    "geotiff": "^3.0.5",
     "pbf": "^4.0.2",
     "pinyin-pro": "^3.29.5",
     "typescript": "~5.9.3",

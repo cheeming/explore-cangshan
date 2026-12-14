@@ -18,7 +18,10 @@ if (process.env.npm_lifecycle_event === 'prebuild' && !existsSync('public/maps/c
 }
 
 const overlay = 'public/maps/cangshan-pois.geojson'
-const inputs = ['public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json']
+const inputs = [
+  'public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json',
+  ...(existsSync('.map-cache/cangshan-elevation.bin') ? ['.map-cache/cangshan-elevation.bin'] : []),
+]
 if (!existsSync(overlay) || inputs.some(file => statSync(file).mtimeMs > statSync(overlay).mtimeMs)) {
   await import('./prepare-pois.mjs')
 }

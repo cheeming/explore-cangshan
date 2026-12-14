@@ -14,7 +14,7 @@ type Props = {
 export function LocationPopup({ map, place, onClose, onRoute }: Props) {
   const [body] = useState(() => document.createElement('div'))
   const [copyLabel, setCopyLabel] = useState('Copy coordinates')
-  const { kind, name, pinyin, english, elevation, lng, lat } = place
+  const { kind, name, pinyin, english, elevation, elevationSource, lng, lat } = place
   const point = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 
   useEffect(() => {
@@ -43,7 +43,9 @@ export function LocationPopup({ map, place, onClose, onRoute }: Props) {
     {name && <strong>{name}</strong>}
     {pinyin && <p lang="zh-Latn-pinyin">{pinyin}</p>}
     {english && <p>{english}</p>}
-    {elevation != null && <p>Elevation: {elevation.toLocaleString('en')} m</p>}
+    {elevation != null && <p>{elevationSource === 'dem' ? 'Estimated elevation: ~' : 'Elevation: '}
+      {Math.round(elevation).toLocaleString('en')} m{elevationSource === 'dem' ? ' (Copernicus DEM GLO-30)' : ''}
+    </p>}
     <p className="coordinates">{point}</p>
     {onRoute && <div className="route-actions">
       <button onClick={() => onRoute('start')}>Set start</button>

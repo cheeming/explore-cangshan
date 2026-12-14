@@ -8,6 +8,7 @@ Use Node.js 22.13+, npm, Bash, curl and tar (plus unzip on macOS). From this dir
 
 ```sh
 npm ci
+npm run prepare:elevation
 npm run prepare:map
 npm run prepare:routing
 npm run dev
@@ -29,7 +30,11 @@ Select a POI on the map or choose a named search result, then choose **Set start
 
 The browser loads the regional graph only after both endpoints are selected. A Web Worker runs A* locally, prioritizing footways and paths over tracks and roads. Distance is measured along the selected network, not by routing cost. The A/B markers and GPX follow the nearest mapped walking segments within 150 m of each place. The panel shows the straight-line offsets from the POIs separately. Those gaps are **not** routed. If no nearby segment or connected route exists, the planner reports it instead of inventing a connection.
 
-Routes are unverified. The profile filters mapped access restrictions, blocked nodes and technical trails, but cannot establish actual access, current closures or safety. It does not model elevation, weather or turn-restriction relations. Check local trail conditions before using a route.
+The route panel also shows estimated starting/ending and minimum/maximum elevation, cumulative ascent/descent, and an interactive elevation profile. Hover or drag across the chart to mark that point on the map and inspect distance, elevation and grade; keyboard users can use the arrow keys. Collapse the chart to make more room for the map. Swapping endpoints reverses the route profile when the same network route is available.
+
+The elevation model is sampled from Copernicus DEM GLO-30, a roughly 30 m digital surface model in the EGM2008 vertical datum (which can include vegetation and buildings). OSM elevations are preserved for POIs where available; otherwise the popup shows a `~` DEM estimate. Route elevations are sampled at intervals no greater than about 30 m, smoothed over a roughly 60 m window, and changes smaller than 5 m are ignored when calculating ascent/descent. These are estimates, not survey-grade values. They do not account for weather or turn-restriction relations. Check local trail access, closures and conditions before using a route.
+
+The GPX download includes `<ele>` values for sampled route points and source attribution in its metadata. Missing elevations remain missing; they are never written as zero.
 
 ## Map data
 
@@ -37,13 +42,17 @@ The npm `pmtiles` library is not the [standalone PMTiles CLI](https://github.com
 
 `npm run prepare:map` needs internet access. It extracts the region in `src/config/region.json` from the latest [Protomaps v4 basemap](https://docs.protomaps.com/basemaps/downloads) through zoom 15 and verifies the archive. The script also caches a pinned Protomaps font and sprite bundle. Generated files in `public/maps/` and `.map-cache/` are ignored by Git. Rerun preparation to refresh the data or after changing the region, then rebuild. Ordinary builds do not fetch map data.
 
-`npm run prepare:pois` rebuilds `public/maps/cangshan-pois.geojson` from the local archive without a download. Map preparation, `dev` and `build` run this extraction automatically if the overlay is missing or older than the archive, extractor or landmark configuration. Categories and zoom thresholds are in `src/config/landmarks.json`. Names and elevations are included only where the source provides them. Tone-marked Pinyin is generated locally from Chinese landmark names during extraction. Pronunciations may differ from local usage.
+`npm run prepare:pois` rebuilds `public/maps/cangshan-pois.geojson` from the local archive without a map download. Map preparation, `dev` and `build` run this extraction automatically if the overlay is missing or older than the archive, extractor, landmark configuration or prepared elevation grid. Categories and zoom thresholds are in `src/config/landmarks.json`. OSM elevation tags are preserved; the prepared DEM supplies estimates when those tags are absent. Tone-marked Pinyin is generated locally from Chinese landmark names during extraction. Pronunciations may differ from local usage.
 
 `npm run prepare:fonts` scans regional map labels and the landmark overlay, then extracts only the needed Noto Sans Regular, Medium and Italic glyph ranges from the cached bundle. Map preparation, `dev` and `build` do this automatically when the overlay changes. The full bundle stays in `.map-cache/`, outside the deployment. MapLibre draws Chinese characters using device fonts.
 
-`npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use and checks its published checksum. It reuses `.map-cache/yunnan.osm.pbf` on subsequent runs. Use `npm run prepare:routing -- --refresh` for fresh OSM data. Rerun preparation after changing the region or walking rules. `make prepare` prepares both the basemap and routing network.
+`npm run prepare:elevation` downloads the four [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) GeoTIFF tiles covering the region from the public AWS dataset, verifies their S3 ETags, and caches them under `.map-cache/elevation/`. It creates a bilinearly sampled, one-arc-second regional grid at `.map-cache/cangshan-elevation.bin`. The raw tiles and working grid are local preparation inputs and are not deployed.
 
-The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. Only the regional network, not the raw extract, is deployed.
+Run `npm run prepare:elevation` before `npm run prepare:map` and `npm run prepare:routing`, or run `make prepare` to do all three in order. POI extraction uses OSM elevation tags first and samples the prepared grid as a fallback. Routing preparation samples elevations along mapped ways, adding intermediate points so route profiles have no gaps larger than about 30 m. `npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use, verifies its published checksum, and caches it as `.map-cache/yunnan.osm.pbf`. Rerun preparation after changing the region or data rules. Use `npm run prepare:elevation -- --refresh` to re-download the four DEM tiles, and `npm run prepare:routing -- --refresh` for fresh OSM data.
+
+The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), enriched with Copernicus elevation samples. Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. The generated `public/maps/cangshan-pois.geojson` includes OSM or estimated DEM elevations. Neither the raw OSM extract nor raw elevation tiles are deployed.
+
+Copernicus requires this source notice when communicating or distributing adapted elevation data: **“Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.”** See the [Copernicus DEM terms](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). This is not a CC BY dataset; follow the current Copernicus terms when redistributing it.
 
 The browser needs WebGL 2 and access to the app host only. MapLibre requests byte ranges of `maps/cangshan.pmtiles` and loads glyphs and sprites from the same origin. The map style, camera and display zoom limits are in `src/config/map.ts`. Zoom levels above 15 magnify the existing detail. Keep the Protomaps and OpenStreetMap attribution visible. This is self-hosting, not a disconnected browser cache: visitors still need to reach your website.
 

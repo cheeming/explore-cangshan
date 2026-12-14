@@ -9,6 +9,7 @@ export type Place = {
   english?: string
   pinyin?: string
   elevation?: number
+  elevationSource?: 'osm' | 'dem'
 }
 
 export function category(kind: string) {

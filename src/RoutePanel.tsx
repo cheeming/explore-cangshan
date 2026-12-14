@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { LngLatBounds, Marker, type Map, type GeoJSONSource } from 'maplibre-gl'
-import { ArrowDownUp, Download, Footprints, X } from 'lucide-react'
+import { ArrowDownUp, ChevronDown, ChevronUp, Download, Footprints, X } from 'lucide-react'
 import { category, type Place } from './places'
-import { toGpx, type Route, type RouteResult } from './routing'
+import { ElevationProfile } from './ElevationProfile'
+import { toGpx, type ProfilePoint, type Route, type RouteResult } from './routing'
 
 export type Endpoints = { map: Map; start?: Place; end?: Place }
 type Props = { endpoints: Endpoints; onChange: (points: Endpoints | null) => void; hidden: boolean }
@@ -19,12 +20,21 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
   const { map, start, end } = endpoints
   const worker = useRef<Worker | null>(null)
   const serial = useRef(0)
+  const elevationMarker = useRef<Marker | null>(null)
   const [result, setResult] = useState<RouteResult | null>(null)
+  const [selectedProfilePoint, setSelectedProfilePoint] = useState<ProfilePoint | null>(null)
+  const [profileCollapsed, setProfileCollapsed] = useState(false)
   const route = result && 'route' in result ? result.route : null
   const paths = route ? Math.round(100 * route.breakdown.paths / route.distance) : 0
   const roads = route ? Math.round(100 * route.breakdown.roads / route.distance) : 0
 
   useEffect(() => () => worker.current?.terminate(), [])
+  useEffect(() => () => { elevationMarker.current?.remove() }, [])
+
+  useEffect(() => {
+    setSelectedProfilePoint(null)
+    setProfileCollapsed(false)
+  }, [route])
 
   useEffect(() => {
     setResult(null)
@@ -68,12 +78,33 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
     const bounds = new LngLatBounds()
     for (const point of route.line) bounds.extend(point)
     const { clientWidth: width, clientHeight: height } = map.getContainer()
+    const panelHeight = map.getContainer().parentElement?.querySelector('.route-panel')?.clientHeight || 265
     map.fitBounds(bounds, {
-      padding: { top: Math.min(width <= 850 ? 155 : 100, height * 0.26), bottom: Math.min(265, height * 0.38), left: 38, right: 80 },
+      padding: {
+        top: Math.min(width <= 850 ? 155 : 100, height * 0.26),
+        bottom: Math.min(panelHeight + 24, height * 0.72),
+        left: 38, right: 80,
+      },
       maxZoom: 17, duration: 650,
     })
     return () => { source.setData({ type: 'FeatureCollection', features: [] }) }
-  }, [map, route])
+  }, [map, route, profileCollapsed])
+
+  useEffect(() => {
+    if (!route || !selectedProfilePoint) {
+      elevationMarker.current?.remove()
+      elevationMarker.current = null
+      return
+    }
+    if (!elevationMarker.current) {
+      const marker = document.createElement('span')
+      marker.className = 'elevation-marker'
+      marker.setAttribute('aria-hidden', 'true')
+      elevationMarker.current = new Marker({ element: marker }).setLngLat(selectedProfilePoint.point).addTo(map)
+      return
+    }
+    elevationMarker.current.setLngLat(selectedProfilePoint.point)
+  }, [map, route, selectedProfilePoint])
 
   return <section className="route-panel panel" aria-label="Hiking route" hidden={hidden}>
     <div className="route-heading">
@@ -94,6 +125,35 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
           <strong>{route.distance < 1000 ? `${Math.round(route.distance)} m` : `${(route.distance / 1000).toFixed(2)} km`}</strong>
           <button onClick={() => download(route)}><Download size={15} /> GPX</button>
         </div>
+        {route.elevation && <div className="route-elevation">
+          <div className="elevation-heading">
+            <strong>Elevation profile</strong>
+            <button title={profileCollapsed ? 'Show elevation profile' : 'Collapse elevation profile'}
+              aria-label={profileCollapsed ? 'Show elevation profile' : 'Collapse elevation profile'}
+              aria-expanded={!profileCollapsed} onClick={() => {
+                setProfileCollapsed(value => !value)
+                setSelectedProfilePoint(null)
+              }}>
+              {profileCollapsed ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+            </button>
+          </div>
+          <div className="elevation-metrics" title="Approximate elevation estimates from Copernicus DEM GLO-30">
+            <span><small>Ascent</small><strong>↑ ~{route.elevation.ascent.toLocaleString('en')} m</strong></span>
+            <span><small>Descent</small><strong>↓ ~{route.elevation.descent.toLocaleString('en')} m</strong></span>
+          </div>
+          <p className="elevation-range">
+            Start {route.elevation.start === null ? '—' : `~${route.elevation.start.toLocaleString('en')} m`}
+            {' · '}End {route.elevation.end === null ? '—' : `~${route.elevation.end.toLocaleString('en')} m`}
+            <br />Low ~{route.elevation.min.toLocaleString('en')} m · High ~{route.elevation.max.toLocaleString('en')} m
+          </p>
+          {!profileCollapsed && <>
+            <ElevationProfile profile={route.profile} stats={route.elevation} onSelect={setSelectedProfilePoint} />
+            <p className="elevation-attribution">
+              Copernicus DEM estimates are approximate{route.elevation.coverage < 1 ? `; ${Math.round(route.elevation.coverage * 100)}% of samples covered` : ''}.
+            </p>
+          </>}
+        </div>}
+        {!route.elevation && <p>Elevation data unavailable for this route.</p>}
         <div className="route-points">
           <span>Paths {paths}%</span><span>Tracks {100 - paths - roads}%</span><span>Roads {roads}%</span>
         </div>
