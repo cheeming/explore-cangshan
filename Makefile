@@ -6,6 +6,11 @@ prepare:
 	npm run prepare:map
 	npm run prepare:routing
 
+refresh-data:
+	npm run prepare:elevation -- --refresh
+	npm run prepare:map
+	npm run prepare:routing -- --refresh
+
 hack:
 	npm run dev
 

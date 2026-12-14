@@ -50,6 +50,14 @@ The npm `pmtiles` library is not the [standalone PMTiles CLI](https://github.com
 
 Run `npm run prepare:elevation` before `npm run prepare:map` and `npm run prepare:routing`, or run `make prepare` to do all three in order. POI extraction uses OSM elevation tags first and samples the prepared grid as a fallback. Routing preparation samples elevations along mapped ways, adding intermediate points so route profiles have no gaps larger than about 30 m. `npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use, verifies its published checksum, and caches it as `.map-cache/yunnan.osm.pbf`. Rerun preparation after changing the region or data rules. Use `npm run prepare:elevation -- --refresh` to re-download the four DEM tiles, and `npm run prepare:routing -- --refresh` for fresh OSM data.
 
+To refresh the source data from the internet, run:
+
+```sh
+make refresh-data
+```
+
+This refreshes the Copernicus DEM tiles and Geofabrik OSM extract, then fetches the latest Protomaps basemap. It rebuilds the POIs/fonts and routing graph in order. To refresh only one source, use `npm run prepare:elevation -- --refresh` for DEM, `npm run prepare:map` for the basemap, or `npm run prepare:routing -- --refresh` for OSM.
+
 The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), enriched with Copernicus elevation samples. Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. The generated `public/maps/cangshan-pois.geojson` includes OSM or estimated DEM elevations. Neither the raw OSM extract nor raw elevation tiles are deployed.
 
 Copernicus requires this source notice when communicating or distributing adapted elevation data: **“Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.”** See the [Copernicus DEM terms](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). This is not a CC BY dataset; follow the current Copernicus terms when redistributing it.
