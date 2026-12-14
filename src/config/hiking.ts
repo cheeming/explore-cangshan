@@ -55,6 +55,14 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
       'line-color': '#ac522b', 'line-dasharray': [3, 2],
       'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 1.6, 18, 2.5],
     },
+  }, {
+    id: 'route-outline', type: 'line', source: 'route',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-width': 8, 'line-color': '#fff' },
+  }, {
+    id: 'route-line', type: 'line', source: 'route',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-width': 5, 'line-color': '#5841c9' },
   })
   base.push({
     id: 'landmarks', type: 'symbol', source: 'landmarks',

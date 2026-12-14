@@ -5,6 +5,7 @@ import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
 import { LocationPopup } from './LocationPopup'
 import { PlaceSearch } from './PlaceSearch'
+import { RoutePanel, type Endpoints } from './RoutePanel'
 import { indexPlaces, type Place, type PlaceIndex } from './places'
 
 function coordinates({ lat, lng }: { lat: number; lng: number }) {
@@ -21,6 +22,7 @@ export default function App() {
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
   const [selection, setSelection] = useState<{ map: Map; place: Place } | null>(null)
+  const [endpoints, setEndpoints] = useState<Endpoints | null>(null)
   const [places, setPlaces] = useState<PlaceIndex | null>(null)
 
   useEffect(() => {
@@ -91,6 +93,12 @@ export default function App() {
     setSelection({ map: instance, place })
   }
 
+  function setEndpoint(side: 'start' | 'end') {
+    if (!selection) return
+    setEndpoints({ ...endpoints, map: selection.map, [side]: selection.place })
+    setSelection(null)
+  }
+
   function locate() {
     const instance = map.current
     if (!instance || locating) return
@@ -139,7 +147,8 @@ export default function App() {
   return (
     <main>
       <div className="map" ref={container} />
-      {selection && <LocationPopup {...selection} onClose={setSelection} />}
+      {selection && <LocationPopup {...selection} onClose={setSelection}
+        onRoute={selection.place.kind === 'coordinates' ? undefined : setEndpoint} />}
       <header className="panel">
         <img src={`${import.meta.env.BASE_URL}mountains.svg`} width="46" height="46" alt="" />
         <div>
@@ -147,6 +156,7 @@ export default function App() {
           <p>Dali, Yunnan, China</p>
         </div>
       </header>
+      {endpoints && <RoutePanel endpoints={endpoints} onChange={setEndpoints} hidden={!!selection} />}
       <PlaceSearch index={places} onSelect={showPlace} />
 
       <div className="controls" role="group" aria-label="Map controls">

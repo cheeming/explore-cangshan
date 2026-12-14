@@ -3,6 +3,10 @@ setup:
 
 prepare:
 	npm run prepare:map
+	npm run prepare:routing
+
+hack:
+	npm run dev
 
 build:
 	npm run build

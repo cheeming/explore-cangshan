@@ -8,9 +8,10 @@ type Props = {
   map: Map
   place: Place
   onClose: (value: null) => void
+  onRoute?: (side: 'start' | 'end') => void
 }
 
-export function LocationPopup({ map, place, onClose }: Props) {
+export function LocationPopup({ map, place, onClose, onRoute }: Props) {
   const [body] = useState(() => document.createElement('div'))
   const [copyLabel, setCopyLabel] = useState('Copy coordinates')
   const { kind, name, pinyin, english, elevation, lng, lat } = place
@@ -19,7 +20,7 @@ export function LocationPopup({ map, place, onClose }: Props) {
   useEffect(() => {
     setCopyLabel('Copy coordinates')
     const close = () => onClose(null)
-    const popup = new Popup({ offset: 14, closeOnClick: false, className: 'location' })
+    const popup = new Popup({ offset: 14, closeOnClick: false, focusAfterOpen: false, className: 'location' })
       .setLngLat([lng, lat]).setDOMContent(body).addTo(map)
     popup.on('close', close)
     return () => {
@@ -44,6 +45,10 @@ export function LocationPopup({ map, place, onClose }: Props) {
     {english && <p>{english}</p>}
     {elevation != null && <p>Elevation: {elevation.toLocaleString('en')} m</p>}
     <p className="coordinates">{point}</p>
+    {onRoute && <div className="route-actions">
+      <button onClick={() => onRoute('start')}>Set start</button>
+      <button onClick={() => onRoute('end')}>Set end</button>
+    </div>}
     <button onClick={copy} aria-live="polite">
       {copyLabel === 'Copied' ? <Check size={15} /> : <Copy size={15} />}{copyLabel}
     </button>

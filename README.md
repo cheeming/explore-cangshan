@@ -9,6 +9,7 @@ Use Node.js 22.13+, npm, Bash, curl and tar (plus unzip on macOS). From this dir
 ```sh
 npm ci
 npm run prepare:map
+npm run prepare:routing
 npm run dev
 ```
 
@@ -22,6 +23,14 @@ Settlement labels start at zoom 9 for cities, 10 for towns, 11 for villages, 12 
 
 Select a landmark or basemap POI to see its details and copy its coordinates. Named peaks at or above 3,600 m appear from zoom 10. Zoom in for more peaks and attractions (11), places of worship and viewpoints (12), then springs, campsites and shelters (13). Labels are spaced to avoid overlap. Dashed rust lines indicate mapped paths, footways, steps and bridleways where available, not verified hiking routes.
 
+## Hiking routes
+
+Select a POI on the map or choose a named search result, then choose **Set start** or **Set end** in the popup. Repeat for the other endpoint. Try `中和寺` to `中和峰`. You can mix map selections and search results to set or replace either endpoint. Empty map areas, coordinate lookups and GPS do not set endpoints. Use the route panel to swap, clear or download a GPX track.
+
+The browser loads the regional graph only after both endpoints are selected. A Web Worker runs A* locally, prioritizing footways and paths over tracks and roads. Distance is measured along the selected network, not by routing cost. The A/B markers and GPX follow the nearest mapped walking segments within 150 m of each place. The panel shows the straight-line offsets from the POIs separately. Those gaps are **not** routed. If no nearby segment or connected route exists, the planner reports it instead of inventing a connection.
+
+Routes are unverified. The profile filters mapped access restrictions, blocked nodes and technical trails, but cannot establish actual access, current closures or safety. It does not model elevation, weather or turn-restriction relations. Check local trail conditions before using a route.
+
 ## Map data
 
 The npm `pmtiles` library is not the [standalone PMTiles CLI](https://github.com/protomaps/go-pmtiles/releases). `npm run prepare:map` uses `.map-cache/pmtiles` or an executable on your PATH. If neither exists on Linux or macOS (x86_64 or ARM64), it downloads CLI 1.31.2, checks the release archive's SHA-256 and installs it in `.map-cache/` without sudo. On other platforms or if GitHub downloads are blocked, install the executable manually in either location.
@@ -32,11 +41,16 @@ The npm `pmtiles` library is not the [standalone PMTiles CLI](https://github.com
 
 `npm run prepare:fonts` scans regional map labels and the landmark overlay, then extracts only the needed Noto Sans Regular, Medium and Italic glyph ranges from the cached bundle. Map preparation, `dev` and `build` do this automatically when the overlay changes. The full bundle stays in `.map-cache/`, outside the deployment. MapLibre draws Chinese characters using device fonts.
 
+`npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use and checks its published checksum. It reuses `.map-cache/yunnan.osm.pbf` on subsequent runs. Use `npm run prepare:routing -- --refresh` for fresh OSM data. Rerun preparation after changing the region or walking rules. `make prepare` prepares both the basemap and routing network.
+
+The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. Only the regional network, not the raw extract, is deployed.
+
 The browser needs WebGL 2 and access to the app host only. MapLibre requests byte ranges of `maps/cangshan.pmtiles` and loads glyphs and sprites from the same origin. The map style, camera and display zoom limits are in `src/config/map.ts`. Zoom levels above 15 magnify the existing detail. Keep the Protomaps and OpenStreetMap attribution visible. This is self-hosting, not a disconnected browser cache: visitors still need to reach your website.
 
 ## Local production check
 
 ```sh
+npm test
 npm run lint
 npm run build
 npm run preview

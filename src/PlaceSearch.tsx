@@ -28,7 +28,7 @@ export function PlaceSearch({ index, onSelect }: Props) {
           placeholder="Search places or coordinates" autoComplete="off" enterKeyHint="search"
           aria-autocomplete="list" aria-expanded={expanded} aria-controls="place-results"
           aria-activedescendant={matches[active] ? `place-${active}` : undefined}
-          value={query} onFocus={() => setOpen(true)} onChange={e => {
+          value={query} onFocus={e => { e.target.select(); setOpen(true) }} onChange={e => {
             setQuery(e.target.value)
             setActive(0)
             setOpen(true)

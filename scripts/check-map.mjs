@@ -12,6 +12,11 @@ for (const file of files) {
   }
 }
 
+if (process.env.npm_lifecycle_event === 'prebuild' && !existsSync('public/maps/cangshan-routing.bin')) {
+  console.error('Missing walking network. Run npm run prepare:routing before building.')
+  process.exit(1)
+}
+
 const overlay = 'public/maps/cangshan-pois.geojson'
 const inputs = ['public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json']
 if (!existsSync(overlay) || inputs.some(file => statSync(file).mtimeMs > statSync(overlay).mtimeMs)) {
