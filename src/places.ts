@@ -13,6 +13,8 @@ export type Place = {
 }
 
 export function category(kind: string) {
+  if (kind === 'pin') return 'Dropped pin'
+  if (kind === 'coordinates') return 'Coordinates'
   return landmarks[kind as keyof typeof landmarks]?.label ?? kind.replaceAll('_', ' ')
 }
 

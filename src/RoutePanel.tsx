@@ -3,6 +3,7 @@ import { LngLatBounds, Marker, type Map, type GeoJSONSource } from 'maplibre-gl'
 import { ArrowDownUp, ChevronDown, ChevronUp, Download, Footprints, X } from 'lucide-react'
 import { category, type Place } from './places'
 import { ElevationProfile } from './ElevationProfile'
+import { calculateRoute, type RoutingProgress } from './routingClient'
 import { toGpx, type ProfilePoint, type Route, type RouteResult } from './routing'
 
 export type Endpoints = { map: Map; start?: Place; end?: Place }
@@ -16,19 +17,21 @@ function download(route: Route) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 
+function megabytes(bytes: number) {
+  return `${(bytes / 1_048_576).toFixed(2)} MB`
+}
+
 export function RoutePanel({ endpoints, onChange, hidden }: Props) {
   const { map, start, end } = endpoints
-  const worker = useRef<Worker | null>(null)
-  const serial = useRef(0)
   const elevationMarker = useRef<Marker | null>(null)
   const [result, setResult] = useState<RouteResult | null>(null)
+  const [progress, setProgress] = useState<RoutingProgress | null>(null)
   const [selectedProfilePoint, setSelectedProfilePoint] = useState<ProfilePoint | null>(null)
   const [profileCollapsed, setProfileCollapsed] = useState(false)
   const route = result && 'route' in result ? result.route : null
   const paths = route ? Math.round(100 * route.breakdown.paths / route.distance) : 0
   const roads = route ? Math.round(100 * route.breakdown.roads / route.distance) : 0
 
-  useEffect(() => () => worker.current?.terminate(), [])
   useEffect(() => () => { elevationMarker.current?.remove() }, [])
 
   useEffect(() => {
@@ -38,23 +41,29 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
 
   useEffect(() => {
     setResult(null)
+    setProgress(null)
     if (!start || !end) return
     if (start.lng === end.lng && start.lat === end.lat) {
       setResult({ error: 'Choose two different places.' })
       return
     }
-    const id = ++serial.current
-    const router = worker.current ??= new Worker(new URL('./routing.worker.ts', import.meta.url), { type: 'module' })
-    router.onmessage = ({ data }) => {
-      if (data.id === id) setResult(data.result)
-    }
-    router.onerror = () => {
-      worker.current = null
-      router.terminate()
-      setResult({ error: 'Routing unavailable. Try again.' })
-    }
-    router.postMessage({ id, start: [start.lng, start.lat], end: [end.lng, end.lat] })
-    return () => { router.onmessage = null }
+    let current = true
+    calculateRoute([start.lng, start.lat], [end.lng, end.lat], value => {
+      if (current) setProgress(value)
+    })
+      .then(value => {
+        if (current) {
+          setProgress(null)
+          setResult(value)
+        }
+      })
+      .catch(() => {
+        if (current) {
+          setProgress(null)
+          setResult({ error: 'Routing unavailable. Try again.' })
+        }
+      })
+    return () => { current = false }
   }, [start, end])
 
   useEffect(() => {
@@ -62,14 +71,24 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
     for (const [i, place] of [start, end].entries()) {
       if (!place) continue
       const badge = document.createElement('span')
-      badge.className = i === 0 ? 'route-marker' : 'route-marker end'
+      const side = i === 0 ? 'start' : 'end'
+      const draggable = place.kind === 'pin'
+      badge.className = `${i === 0 ? 'route-marker' : 'route-marker end'}${draggable ? ' draggable' : ''}`
       badge.textContent = i === 0 ? 'A' : 'B'
-      badge.title = place.name ?? ''
-      const position = route ? route.line[i === 0 ? 0 : route.line.length - 1] : place
-      markers.push(new Marker({ element: badge }).setLngLat(position).addTo(map))
+      badge.title = draggable ? `${place.name || category(place.kind)} — drag to move` : place.name ?? ''
+      badge.setAttribute('aria-label', `${i === 0 ? 'Start' : 'End'} endpoint${draggable ? ', dropped pin, drag to move' : ''}`)
+      const position = route && !draggable ? route.line[i === 0 ? 0 : route.line.length - 1] : place
+      const marker = new Marker({ element: badge, draggable }).setLngLat(position).addTo(map)
+      if (draggable) {
+        marker.on('dragend', () => {
+          const { lng, lat } = marker.getLngLat()
+          onChange({ ...endpoints, [side]: { ...place, lng, lat } })
+        })
+      }
+      markers.push(marker)
     }
     return () => markers.forEach(marker => marker.remove())
-  }, [map, start, end, route])
+  }, [map, start, end, route, endpoints, onChange])
 
   useEffect(() => {
     if (!route) return
@@ -118,7 +137,17 @@ export function RoutePanel({ endpoints, onChange, hidden }: Props) {
       <span title={end?.name}>B · {end ? end.name || category(end.kind) : 'Choose end'}</span>
     </div>
     <div role="status">
-      {start && end && !result && 'Finding a walking route…'}
+      {start && end && !result && (progress ? <div className="network-progress">
+        <p>Loading the walking network…</p>
+        <div className="network-progress-track" role="progressbar" aria-label="Downloading walking network"
+          aria-valuemin={0} aria-valuemax={progress.total ?? progress.loaded} aria-valuenow={progress.loaded}>
+          <span className={progress.total ? '' : 'indeterminate'}
+            style={progress.total ? { width: `${Math.min(100, progress.loaded / progress.total * 100)}%` } : undefined} />
+        </div>
+        <small>{progress.total
+          ? `${Math.round(progress.loaded / progress.total * 100)}% · ${megabytes(progress.loaded)} / ${megabytes(progress.total)}`
+          : `${megabytes(progress.loaded)} downloaded`}</small>
+      </div> : 'Finding a walking route…')}
       {result && 'error' in result && <p>{result.error}</p>}
       {route && <>
         <div className="route-summary">

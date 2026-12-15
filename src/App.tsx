@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AttributionControl, Map, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
 import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
+import { DroppedPin } from './DroppedPin'
 import { LocationPopup } from './LocationPopup'
 import { PlaceSearch } from './PlaceSearch'
 import { RoutePanel, type Endpoints } from './RoutePanel'
@@ -54,7 +55,63 @@ export default function App() {
     const clickable = ['landmarks', 'settlements', 'pois']
     instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })
     instance.on('mouseleave', clickable, () => { instance.getCanvas().style.cursor = '' })
+    let suppressNextClick = false
+    let suppressClickTimer: number | undefined
+    let longPressTimer: number | undefined
+    let lastTouch = 0
+    let touchPointer: number | undefined
+    let touchOrigin: { x: number; y: number } | undefined
+    const canvas = instance.getCanvas()
+    const dropPin = (point: { x: number; y: number }) => {
+      const { lng, lat } = instance.unproject([point.x, point.y])
+      setLocationError('')
+      setSelection({ map: instance, place: { kind: 'pin', name: 'Dropped pin', lng, lat } })
+    }
+    const clearLongPress = () => {
+      if (longPressTimer !== undefined) window.clearTimeout(longPressTimer)
+      longPressTimer = undefined
+      touchPointer = undefined
+      touchOrigin = undefined
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' || event.button !== 0 || event.target !== canvas) return
+      lastTouch = Date.now()
+      touchPointer = event.pointerId
+      touchOrigin = { x: event.clientX, y: event.clientY }
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = undefined
+        suppressNextClick = true
+        if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
+        suppressClickTimer = window.setTimeout(() => { suppressNextClick = false }, 1500)
+        const bounds = canvas.getBoundingClientRect()
+        dropPin({ x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+      }, 500)
+    }
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerId !== touchPointer || !touchOrigin) return
+      if (Math.hypot(event.clientX - touchOrigin.x, event.clientY - touchOrigin.y) > 10) clearLongPress()
+    }
+    const onPointerEnd = (event: PointerEvent) => {
+      if (event.pointerId === touchPointer) clearLongPress()
+    }
+    const preventContextMenu = (event: MouseEvent) => event.preventDefault()
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('contextmenu', preventContextMenu)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointerup', onPointerEnd)
+    window.addEventListener('pointercancel', onPointerEnd)
+    instance.on('contextmenu', event => {
+      event.preventDefault()
+      if (Date.now() - lastTouch < 1500) return
+      dropPin(event.point)
+    })
     instance.on('click', event => {
+      if (suppressNextClick) {
+        suppressNextClick = false
+        if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
+        suppressClickTimer = undefined
+        return
+      }
       const { x, y } = event.point
       const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
       if (feature?.geometry.type !== 'Point') return setSelection(null)
@@ -81,6 +138,13 @@ export default function App() {
     document.addEventListener('fullscreenchange', syncFullscreen)
     return () => {
       document.removeEventListener('fullscreenchange', syncFullscreen)
+      clearLongPress()
+      if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('contextmenu', preventContextMenu)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
       userMarker.current?.remove()
       userMarker.current = null
       instance.remove()
@@ -101,6 +165,12 @@ export default function App() {
     setEndpoints({ ...endpoints, map: selection.map, [side]: selection.place })
     setSelection(null)
   }
+
+  const movePin = useCallback((position: { lng: number; lat: number }) => {
+    setSelection(current => current?.place.kind === 'pin'
+      ? { ...current, place: { ...current.place, ...position } }
+      : current)
+  }, [])
 
   function locate() {
     const instance = map.current
@@ -150,8 +220,9 @@ export default function App() {
   return (
     <main>
       <div className="map" ref={container} />
+      {selection?.place.kind === 'pin' && <DroppedPin map={selection.map} place={selection.place} onMove={movePin} />}
       {selection && <LocationPopup {...selection} onClose={setSelection}
-        onRoute={selection.place.kind === 'coordinates' ? undefined : setEndpoint} />}
+        onRoute={setEndpoint} />}
       <header className="panel">
         <img src={`${import.meta.env.BASE_URL}mountains.svg`} width="46" height="46" alt="" />
         <div>

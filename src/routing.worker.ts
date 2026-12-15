@@ -1,16 +1,27 @@
 import { findRoute, type Network, type Point } from './routing'
 
-async function loadNetwork() {
+async function loadNetwork(id: number) {
   const response = await fetch(`${location.origin}${import.meta.env.BASE_URL}maps/cangshan-routing.bin`)
   if (!response.ok || !response.body) throw new Error('Routing network unavailable')
-  const data = response.body.pipeThrough(new DecompressionStream('gzip'))
+  const contentLength = Number(response.headers.get('content-length'))
+  const total = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : undefined
+  let loaded = 0
+  const measured = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      loaded += chunk.byteLength
+      self.postMessage({ id, progress: { loaded, total } })
+      controller.enqueue(chunk)
+    },
+  }))
+  const decompressor = new DecompressionStream('gzip') as unknown as TransformStream<Uint8Array, Uint8Array>
+  const data = measured.pipeThrough(decompressor)
   return await new Response(data).json() as Network
 }
 
 let network: Promise<Network> | undefined
 self.onmessage = async ({ data }: MessageEvent<{ id: number; start: Point; end: Point }>) => {
   try {
-    network ??= loadNetwork()
+    network ??= loadNetwork(data.id)
     const result = findRoute(await network, data.start, data.end)
     self.postMessage({ id: data.id, result })
   } catch (error) {
