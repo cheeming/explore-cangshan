@@ -4,11 +4,16 @@ setup:
 prepare:
 	npm run prepare:elevation
 	npm run prepare:map
+	npm run prepare:contours
 	npm run prepare:routing
+
+contours:
+	npm run prepare:contours
 
 refresh-data:
 	npm run prepare:elevation -- --refresh
 	npm run prepare:map
+	npm run prepare:contours
 	npm run prepare:routing -- --refresh
 
 hack:

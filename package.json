@@ -6,6 +6,7 @@
   "scripts": {
     "prepare:map": "bash scripts/prepare-map.sh",
     "prepare:elevation": "node scripts/prepare-elevation.mjs",
+    "prepare:contours": "node --experimental-sqlite scripts/prepare-contours.mjs",
     "prepare:routing": "node scripts/prepare-routing.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
     "prepare:fonts": "node scripts/prepare-fonts.mjs",

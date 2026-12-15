@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AttributionControl, Map, Marker, ScaleControl, type GeoJSONSource } from 'maplibre-gl'
-import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Plus } from 'lucide-react'
+import { Crosshair, LoaderCircle, LocateFixed, Maximize, Minimize, Minus, Mountain, Plus } from 'lucide-react'
 import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
 import { DroppedPin } from './DroppedPin'
@@ -13,6 +13,22 @@ function coordinates({ lat, lng }: { lat: number; lng: number }) {
   return `${Math.abs(lat).toFixed(4)}\u00b0 ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}\u00b0 ${lng < 0 ? 'W' : 'E'}`
 }
 
+const contourLayers = ['contours-minor', 'contours-index', 'contours-labels']
+
+function setContourVisibility(map: Map, visible: boolean) {
+  for (const layer of contourLayers) {
+    if (map.getLayer(layer)) map.setLayoutProperty(layer, 'visibility', visible ? 'visible' : 'none')
+  }
+}
+
+function saveContourPreference(visible: boolean) {
+  try {
+    localStorage.setItem('cangshan-contours', String(visible))
+  } catch {
+    return
+  }
+}
+
 export default function App() {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<Map | null>(null)
@@ -22,6 +38,14 @@ export default function App() {
   const [view, setView] = useState(home)
   const [fullscreen, setFullscreen] = useState(false)
   const [error, setError] = useState('')
+  const [contoursVisible, setContoursVisible] = useState(() => {
+    try {
+      return localStorage.getItem('cangshan-contours') !== 'false'
+    } catch {
+      return true
+    }
+  })
+  const contoursVisibleRef = useRef(contoursVisible)
   const [selection, setSelection] = useState<{ map: Map; place: Place } | null>(null)
   const [endpoints, setEndpoints] = useState<Endpoints | null>(null)
   const [places, setPlaces] = useState<PlaceIndex | null>(null)
@@ -39,7 +63,10 @@ export default function App() {
       return
     }
     map.current = instance
-    instance.on('style.load', () => addLandmarkIcons(instance))
+    instance.on('style.load', () => {
+      addLandmarkIcons(instance)
+      setContourVisibility(instance, contoursVisibleRef.current)
+    })
     instance.once('load', async () => {
       const data = await instance.getSource<GeoJSONSource>('landmarks')?.getData()
       if (map.current === instance && data?.type === 'FeatureCollection') {
@@ -216,6 +243,7 @@ export default function App() {
 
   const fullscreenLabel = fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'
   const locationLabel = locating ? 'Finding your location' : 'Recenter on my location'
+  const contourLabel = contoursVisible ? 'Hide contour lines' : 'Show contour lines'
 
   return (
     <main>
@@ -251,6 +279,16 @@ export default function App() {
         <button className="panel" aria-label={locationLabel} title={locationLabel}
           disabled={locating} aria-busy={locating} onClick={locate}>
           {locating ? <LoaderCircle className="locating" /> : <LocateFixed />}
+        </button>
+        <button className="panel" aria-label={contourLabel} title={contourLabel} aria-pressed={contoursVisible}
+          onClick={() => {
+            const visible = !contoursVisible
+            contoursVisibleRef.current = visible
+            setContoursVisible(visible)
+            saveContourPreference(visible)
+            if (map.current) setContourVisibility(map.current, visible)
+          }}>
+          <Mountain />
         </button>
         {document.fullscreenEnabled && (
           <button className="panel" aria-label={fullscreenLabel} title={fullscreenLabel}

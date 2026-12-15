@@ -47,6 +47,49 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
       layer.paint = { 'line-color': '#559dc1', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.7, 17, 2] }
     }
   }
+  const contours = [
+    {
+      id: 'contours-minor', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 13,
+      filter: ['==', ['get', 'index'], false],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#ad8965', 'line-opacity': 0.45,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.55, 16, 0.8],
+      },
+    },
+    {
+      id: 'contours-index', type: 'line', source: 'contours', 'source-layer': 'contours', minzoom: 11,
+      filter: ['==', ['get', 'index'], true],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#936b47', 'line-opacity': 0.7,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.9, 16, 1.4],
+      },
+    },
+    {
+      id: 'contours-labels', type: 'symbol', source: 'contours', 'source-layer': 'contours', minzoom: 11,
+      filter: ['==', ['get', 'index'], true],
+      layout: {
+        'symbol-placement': 'line',
+        'symbol-spacing': 250,
+        'text-field': ['concat', ['to-string', ['get', 'elevation']], ' m'],
+        'text-font': ['Noto Sans Medium'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 11, 10, 15, 12],
+        'text-max-angle': 30,
+        'text-keep-upright': true,
+        'text-padding': 3,
+        'text-allow-overlap': false,
+        'text-ignore-placement': false,
+      },
+      paint: {
+        'text-color': '#795536',
+        'text-halo-color': '#fffdf6',
+        'text-halo-width': 1.4,
+      },
+    },
+  ] as LayerSpecification[]
+  const water = base.findIndex(layer => layer.id === 'water')
+  base.splice(water < 0 ? base.findIndex(layer => layer.type === 'symbol') : water, 0, ...contours)
   // Preserve the basemap's label order, with footpaths above roads but below text.
   base.splice(base.findIndex(layer => layer.type === 'symbol'), 0, {
     id: 'footpaths', type: 'line', source: 'osm', 'source-layer': 'roads', minzoom: 12,

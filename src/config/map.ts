@@ -38,6 +38,12 @@ export const style: StyleSpecification = {
   sources: {
     route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     landmarks: { type: 'geojson', data: `${maps}cangshan-pois.geojson` },
+    contours: {
+      type: 'vector',
+      url: `pmtiles://${maps}cangshan-contours.pmtiles`,
+      minzoom: 11,
+      maxzoom: 15,
+    },
     osm: {
       type: 'vector',
       url: `pmtiles://${maps}cangshan.pmtiles`,

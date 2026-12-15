@@ -10,6 +10,7 @@ Use Node.js 22.13+, npm, Bash, curl and tar (plus unzip on macOS). From this dir
 npm ci
 npm run prepare:elevation
 npm run prepare:map
+npm run prepare:contours
 npm run prepare:routing
 npm run dev
 ```
@@ -21,6 +22,8 @@ Tap the target to request your current location and center the map on the blue d
 Search the local settlement and hiking landmark data by Chinese name, Pinyin with or without tones, English name, or decimal latitude and longitude. For example, `大波箐村`, `大波箐`, `Dà bō qìng` and `daboqing` all find the same village. `25.57140, 100.13900` opens that coordinate. Choose a result or use the arrow keys and Enter. Search works even when a label is hidden and does not send queries to a server.
 
 Settlement labels start at zoom 9 for cities, 10 for towns, 11 for villages, 12 for hamlets and localities, and 13 for neighbourhoods. Tap a label to see its details.
+
+Use the mountain button in the map controls to toggle contour lines. They are enabled by default and appear from zoom 11. The map shows 200 m contours at zoom 11, 100 m at zoom 12, then 50 m contours from zoom 13; every 100 m contour is emphasized and labelled. The visibility choice is remembered in this browser.
 
 Select a landmark or basemap POI to see its details and copy its coordinates. Named peaks at or above 3,600 m appear from zoom 10. Zoom in for more peaks and attractions (11), places of worship and viewpoints (12), then springs, campsites and shelters (13). Labels are spaced to avoid overlap. Dashed rust lines indicate mapped paths, footways, steps and bridleways where available, not verified hiking routes.
 
@@ -50,7 +53,7 @@ The npm `pmtiles` library is not the [standalone PMTiles CLI](https://github.com
 
 `npm run prepare:elevation` downloads the four [Copernicus DEM GLO-30](https://registry.opendata.aws/copernicus-dem/) GeoTIFF tiles covering the region from the public AWS dataset, verifies their S3 ETags, and caches them under `.map-cache/elevation/`. It creates a bilinearly sampled, one-arc-second regional grid at `.map-cache/cangshan-elevation.bin`. The raw tiles and working grid are local preparation inputs and are not deployed.
 
-Run `npm run prepare:elevation` before `npm run prepare:map` and `npm run prepare:routing`, or run `make prepare` to do all three in order. POI extraction uses OSM elevation tags first and samples the prepared grid as a fallback. Routing preparation samples elevations along mapped ways, adding intermediate points so route profiles have no gaps larger than about 30 m. `npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use, verifies its published checksum, and caches it as `.map-cache/yunnan.osm.pbf`. Rerun preparation after changing the region or data rules. Use `npm run prepare:elevation -- --refresh` to re-download the four DEM tiles, and `npm run prepare:routing -- --refresh` for fresh OSM data.
+Run `npm run prepare:elevation` before `npm run prepare:map`, `npm run prepare:contours` and `npm run prepare:routing`, or run `make prepare` to do all four in order. Contour preparation uses the existing local elevation grid and creates zoomed vector tiles in `public/maps/cangshan-contours.pmtiles`; it does not download additional elevation data. POI extraction uses OSM elevation tags first and samples the prepared grid as a fallback. Routing preparation samples elevations along mapped ways, adding intermediate points so route profiles have no gaps larger than about 30 m. `npm run prepare:routing` downloads the [Geofabrik Yunnan extract](https://download.geofabrik.de/asia/china/yunnan.html) on first use, verifies its published checksum, and caches it as `.map-cache/yunnan.osm.pbf`. Rerun preparation after changing the region or data rules. Use `make contours` to regenerate contours from the cached DEM alone, `npm run prepare:elevation -- --refresh` to re-download the four DEM tiles, and `npm run prepare:routing -- --refresh` for fresh OSM data.
 
 To refresh the source data from the internet, run:
 
@@ -58,9 +61,9 @@ To refresh the source data from the internet, run:
 make refresh-data
 ```
 
-This refreshes the Copernicus DEM tiles and Geofabrik OSM extract, then fetches the latest Protomaps basemap. It rebuilds the POIs/fonts and routing graph in order. To refresh only one source, use `npm run prepare:elevation -- --refresh` for DEM, `npm run prepare:map` for the basemap, or `npm run prepare:routing -- --refresh` for OSM.
+This refreshes the Copernicus DEM tiles and Geofabrik OSM extract, then fetches the latest Protomaps basemap. It rebuilds the POIs/fonts, contour tiles and routing graph in order. To refresh only one source, use `npm run prepare:elevation -- --refresh` for DEM, `npm run prepare:map` for the basemap, `make contours` for contours from the cached elevation grid, or `npm run prepare:routing -- --refresh` for OSM.
 
-The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), enriched with Copernicus elevation samples. Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. The generated `public/maps/cangshan-pois.geojson` includes OSM or estimated DEM elevations. Neither the raw OSM extract nor raw elevation tiles are deployed.
+The generated `public/maps/cangshan-routing.bin` is gzip-compressed JSON derived from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and distributed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), enriched with Copernicus elevation samples. Serve it as a binary file **without** a `Content-Encoding: gzip` header; the worker handles decompression. `public/maps/cangshan-contours.pmtiles` contains 50 m vector contours derived from Copernicus DEM GLO-30; the map requests only visible tiles when contour lines are enabled. The generated `public/maps/cangshan-pois.geojson` includes OSM or estimated DEM elevations. Neither the raw OSM extract nor raw elevation tiles are deployed.
 
 Copernicus requires this source notice when communicating or distributing adapted elevation data: **“Produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.”** See the [Copernicus DEM terms](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM). This is not a CC BY dataset; follow the current Copernicus terms when redistributing it.
 

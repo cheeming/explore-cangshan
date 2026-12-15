@@ -17,6 +17,19 @@ if (process.env.npm_lifecycle_event === 'prebuild' && !existsSync('public/maps/c
   process.exit(1)
 }
 
+if (['predev', 'prebuild'].includes(process.env.npm_lifecycle_event)) {
+  const contours = 'public/maps/cangshan-contours.pmtiles'
+  if (!existsSync(contours)) {
+    console.error('Missing contour tiles. Run npm run prepare:contours before starting the app or building.')
+    process.exit(1)
+  }
+  const elevation = '.map-cache/cangshan-elevation.bin'
+  if (existsSync(elevation) && statSync(elevation).mtimeMs > statSync(contours).mtimeMs) {
+    console.error('Contour tiles are older than the prepared elevation grid. Run npm run prepare:contours.')
+    process.exit(1)
+  }
+}
+
 const overlay = 'public/maps/cangshan-pois.geojson'
 const inputs = [
   'public/maps/cangshan.pmtiles', 'scripts/prepare-pois.mjs', 'src/config/landmarks.json',
