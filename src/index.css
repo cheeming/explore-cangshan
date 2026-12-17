@@ -280,11 +280,12 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   left: 50%;
   transform: translateX(-50%);
   box-sizing: border-box;
-  width: min(430px, 100% - 2 * var(--edge));
-  padding: 10px 15px 13px;
+  width: min(360px, 100% - 2 * var(--edge));
+  padding: 8px 12px 10px;
   font-size: 13px;
-  max-height: min(55dvh, 480px);
+  max-height: min(32dvh, 320px);
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .peak-routes-heading {
   display: flex;
@@ -294,19 +295,23 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 }
 .peak-routes-heading > span { display: grid; min-width: 0; }
 .peak-routes-heading small { overflow: hidden; color: #596865; text-overflow: ellipsis; white-space: nowrap; }
-.peak-routes-heading button { display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; border-radius: 8px; }
+.peak-routes-heading button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; }
+.peak-routes-heading .peak-routes-toggle { margin-left: auto; }
 .peak-routes-heading button:hover { background: #eef6f2; }
+.peak-routes-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peak-routes-panel.is-minimized { padding: 4px 8px; overflow: hidden; }
+.peak-routes-panel.is-minimized .peak-routes-heading > span { flex: 1; }
 .peak-routes-panel > p { color: #536461; font-size: 12px; margin-top: 8px; }
 .peak-routes-intro { border-top: 1px solid #dce3e0; padding-top: 7px; }
-.peak-routes-list { display: grid; gap: 6px; margin-top: 8px; }
+.peak-routes-list { display: grid; gap: 4px; margin-top: 6px; }
 .peak-route-choice {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 54px;
-  padding: 6px 9px;
+  min-height: 48px;
+  padding: 4px 8px;
   border: 1px solid #e0e8e3;
   border-radius: 9px;
   text-align: left;
@@ -329,6 +334,7 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .peak-routes-panel .elevation-chart { margin-top: 4px; }
 .peak-routes-panel p { margin-top: 5px; color: #536461; font-size: 11px; }
 .peak-routes-panel .peak-route-elevation-note { margin-top: 1px; font-size: 10px; }
+.peak-routes-panel .peak-route-road-note { margin-top: 2px; font-size: 10px; }
 .peak-routes-panel .peak-route-breakdown { border-top: 1px solid #e0e8e3; padding-top: 5px; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {

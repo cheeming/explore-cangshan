@@ -31,7 +31,7 @@ Right-click the map on desktop or press and hold for about half a second on mobi
 
 ## Hiking routes
 
-Select a mountain peak and choose **Explore hiking routes** to discover up to ten connected one-way approaches from nearby road-to-path or road-to-track junctions. Discovery searches for trailheads within 15 km of the summit, limits each route to 15 km and road distance to 10%, and removes nearby or heavily overlapping suggestions. Results are inferred from mapped pedestrian ways, not verified trailheads; no off-trail links are invented, and a missing result may mean the mapped network is incomplete.
+Select a mountain peak and choose **Explore hiking routes** to discover up to ten connected one-way approaches from nearby road-to-path or road-to-track junctions. Discovery searches for trailheads within 15 km of the summit, limits each route to 12 km, and caps the route's road distance at or below 2,000 m at 10% of the total; road segments above 2,000 m are exempt. Missing elevation data counts toward the limit. Nearby or heavily overlapping suggestions are removed. Minimize the approaches panel to keep the selected route visible while exploring the map. Results are inferred from mapped pedestrian ways, not verified trailheads; no off-trail links are invented, and a missing result may mean the mapped network is incomplete.
 
 Select a POI, dropped pin or coordinate result, then choose **Set start** or **Set end** in the popup. Repeat for the other endpoint to start routing automatically. Try `中和寺` to `中和峰`. You can mix map selections and search results to set or replace either endpoint. Drag a dropped-pin endpoint marker to move it and recalculate the route. Use the route panel to swap, clear or download a GPX track.
 

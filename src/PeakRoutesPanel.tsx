@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { LngLatBounds, Marker, type GeoJSONSource, type Map } from 'maplibre-gl'
-import { Download, Footprints, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Download, Footprints, X } from 'lucide-react'
 import { ElevationProfile } from './ElevationProfile'
 import { discoverTrailheadRoutes, type RoutingProgress } from './routingClient'
 import { toGpx, type ProfilePoint, type TrailheadRoute } from './routing'
@@ -35,6 +35,7 @@ function download(route: TrailheadRoute, index: number) {
 export function PeakRoutesPanel({ map, peak, onClose }: Props) {
   const [routes, setRoutes] = useState<TrailheadRoute[] | null>(null)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+  const [minimized, setMinimized] = useState(false)
   const [progress, setProgress] = useState<RoutingProgress | null>(null)
   const [error, setError] = useState('')
   const [selectedProfilePoint, setSelectedProfilePoint] = useState<ProfilePoint | null>(null)
@@ -124,10 +125,10 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
       maxZoom: selected ? 15 : 13,
       duration: 650,
     })
-  }, [map, routes, selected])
+  }, [map, routes, selected, minimized])
 
   useEffect(() => {
-    if (!selected || !selectedProfilePoint) {
+    if (!selected || !selectedProfilePoint || minimized) {
       elevationMarker.current?.remove()
       elevationMarker.current = null
       return
@@ -140,7 +141,7 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
       return
     }
     elevationMarker.current.setLngLat(selectedProfilePoint.point)
-  }, [map, selected, selectedProfilePoint])
+  }, [map, selected, selectedProfilePoint, minimized])
 
   useEffect(() => () => {
     elevationMarker.current?.remove()
@@ -166,13 +167,15 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
         ? <p role="status">Searching connected trailheads…</p>
         : routes.length === 0
           ? <p role="status">
-            No connected one-way approaches up to 15 km with at most 10% road distance were found within 15 km of this summit.
+            No connected one-way approaches up to 12 km with at most 10% road distance at or below 2,000 m were found within 15 km of this summit.
+            Road segments above 2,000 m are exempt.
             Mapped trails may be incomplete; no off-trail connection is inferred.
           </p>
           : <>
             <p className="peak-routes-intro">
               {routes.length} mapped one-way {routes.length === 1 ? 'approach' : 'approaches'}
-              {' · '}routes up to 15 km · trailheads within 15 km · roads ≤10%
+              {' · '}routes up to 12 km · trailheads within 15 km
+              {' · '}road share ≤10% at/below 2,000 m; higher roads exempt
             </p>
             <div className="peak-routes-list" role="group" aria-label="Suggested trailheads">
               {routes.map(({ start, route }, index) => (
@@ -215,18 +218,39 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
                 {' · '}Tracks {Math.round(100 * selected.route.breakdown.tracks / selected.route.distance)}%
                 {' · '}Roads {Math.round(100 * selected.route.breakdown.roads / selected.route.distance)}%
               </p>
+              {selected.route.highElevationRoadDistance > 0 &&
+                <p className="peak-route-road-note">
+                  {Math.round(100 * selected.route.highElevationRoadDistance / selected.route.distance)}% of the route uses roads above 2,000 m, exempt from the 10% road limit.
+                </p>}
               {selected.route.offsets[1] > 0 &&
                 <p>Summit is about {Math.round(selected.route.offsets[1])} m from the nearest mapped path; that gap is not routed.</p>}
               <p>Inferred trailhead and unverified route. Check trail access and conditions.</p>
             </div>}
           </>
 
-  return <section className="peak-routes-panel panel" aria-label={`Hiking approaches to ${peak.name ?? 'peak'}`}>
+  return <section className={`peak-routes-panel panel${minimized ? ' is-minimized' : ''}`}
+    aria-label={`Hiking approaches to ${peak.name ?? 'peak'}`}>
     <div className="peak-routes-heading">
       <Footprints size={18} />
-      <span><strong>Hiking approaches</strong><small>{peak.name ?? 'Selected peak'}</small></span>
-      <button title="Close hiking approaches" aria-label="Close hiking approaches" onClick={onClose}><X size={19} /></button>
+      <span>
+        <strong>{minimized && selected
+          ? `Trailhead ${selectedIndex! + 1} → ${peak.name ?? 'Summit'}`
+          : 'Hiking approaches'}</strong>
+        <small>{minimized && selected
+          ? `${distanceLabel(selected.route.distance)} · route shown on map`
+          : peak.name ?? 'Selected peak'}</small>
+      </span>
+      <button className="peak-routes-toggle" title={minimized ? 'Expand hiking approaches' : 'Minimize hiking approaches'}
+        aria-label={minimized ? 'Expand hiking approaches' : 'Minimize hiking approaches'}
+        aria-expanded={!minimized} onClick={() => {
+          if (!minimized) setSelectedProfilePoint(null)
+          setMinimized(!minimized)
+        }}>
+        {minimized ? <ChevronUp size={19} /> : <ChevronDown size={19} />}
+      </button>
+      <button className="peak-routes-close" title="Close hiking approaches" aria-label="Close hiking approaches"
+        onClick={onClose}><X size={19} /></button>
     </div>
-    {panelContent}
+    {!minimized && panelContent}
   </section>
 }

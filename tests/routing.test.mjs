@@ -68,15 +68,18 @@ test('discovers distinct road-to-trail approaches and respects one-way walking d
   }
 })
 
-test('rejects one-way approaches longer than 15 km', () => {
-  const nodes = [
-    [100, 25], [100.04, 25], [100.04, 25.04], [100, 25.04], [100, 25.01],
-    [100.04, 25.01], [100.04, 25.05], [100, 25.05], [100, 25.02], [100.04, 25.02],
-    [100.04, 25.06], [99.999, 25],
-  ]
-  const edges = nodes.slice(1, 11).map((_, index) => [index, index + 1, 'path', false])
-  edges.push([0, 11, 'residential', false])
-  assert.deepEqual(findTrailheadRoutes({ nodes, edges }, nodes[10]).routes, [])
+test('limits one-way approaches to 12 km while keeping the 15 km trailhead radius', () => {
+  function findApproaches(delta) {
+    const nodes = [[100, 25], [100, 25 + delta], [99.999, 25]]
+    const edges = [[0, 1, 'path', false], [0, 2, 'residential', false]]
+    return findTrailheadRoutes({ nodes, edges }, nodes[1]).routes
+  }
+
+  const belowLimit = findApproaches(0.107)
+  assert.equal(belowLimit.length, 1)
+  assert.ok(belowLimit[0].route.distance < 12_000)
+  assert.ok(belowLimit[0].route.distance > 11_800)
+  assert.deepEqual(findApproaches(0.109), [])
 })
 
 test('allows a one-way approach with exactly 10 percent road distance', () => {
@@ -95,7 +98,8 @@ test('allows a one-way approach with exactly 10 percent road distance', () => {
 
 test('rejects a route over 10 percent road distance but keeps its trail-only suffix', () => {
   const nodes = [
-    [100, 25], [100.05, 25], [100.07, 25], [100.09, 25], [99.999, 25],
+    [100, 25, 1800], [100.05, 25, 1800], [100.07, 25, 1800],
+    [100.09, 25, 1800], [99.999, 25, 1800],
   ]
   const edges = [
     [0, 1, 'path', false], [1, 2, 'residential', false],
@@ -105,4 +109,26 @@ test('rejects a route over 10 percent road distance but keeps its trail-only suf
   assert.ok(result.some(({ start }) => start[0] === nodes[2][0] && start[1] === nodes[2][1]))
   assert.ok(!result.some(({ start }) => start[0] === nodes[0][0] && start[1] === nodes[0][1]))
   assert.ok(result.every(({ route }) => route.breakdown.roads / route.distance <= 0.1 + 1e-9))
+})
+
+test('exempts only the above-2000 m portion of road distance from the 10 percent cap', () => {
+  const nodes = [
+    [100, 25, 1900], [100.035, 25, 1900], [100.055, 25, 2100],
+    [100.10, 25, 2100], [99.999, 25, 1900],
+  ]
+  const edges = [
+    [0, 1, 'path', false], [1, 2, 'residential', false],
+    [2, 3, 'path', false], [0, 4, 'residential', false],
+  ]
+  const result = findTrailheadRoutes({ nodes, edges }, nodes[3]).routes
+  const approach = result.find(({ start }) => start[0] === nodes[0][0] && start[1] === nodes[0][1])
+  assert.ok(approach)
+  assert.ok(approach.route.breakdown.roads / approach.route.distance > 0.1)
+  assert.ok(
+    (approach.route.breakdown.roads - approach.route.highElevationRoadDistance) / approach.route.distance
+      <= 0.1 + 1e-9,
+  )
+  assert.ok(Math.abs(
+    approach.route.highElevationRoadDistance / approach.route.breakdown.roads - 0.5,
+  ) < 1e-6)
 })
