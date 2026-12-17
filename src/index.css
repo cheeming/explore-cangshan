@@ -148,6 +148,19 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   color: white;
 }
 .location .route-actions button:last-child:not(.maplibregl-popup-close-button) { background: #5841c9; }
+.location .explore-routes:not(.maplibregl-popup-close-button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  margin: 9px 0 3px;
+  border-radius: 8px;
+  background: #105948;
+  color: white;
+}
+.location .explore-routes:hover { background: #0b493b; text-decoration: none; }
 .dropped-pin {
   width: 25px;
   height: 25px;
@@ -177,6 +190,22 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .route-marker.end { background: #5841c9; }
 .route-marker.draggable { pointer-events: auto; cursor: grab; touch-action: none; }
 .route-marker.draggable:active { cursor: grabbing; }
+.peak-trailhead-marker {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px #162d2266;
+  color: white;
+  font-size: 13px;
+  font-weight: 800;
+  transition: transform .15s;
+}
+.peak-trailhead-marker.selected { transform: scale(1.22); z-index: 1; }
+.peak-trailhead-marker:focus-visible { outline-offset: 2px; }
 .elevation-marker {
   display: block;
   width: 13px;
@@ -245,9 +274,68 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .route-panel .elevation-tip { min-height: 16px; margin-top: 0; color: #263b36; font-variant-numeric: tabular-nums; }
 .route-panel .elevation-attribution { font-size: 10px; margin-top: 2px; }
 
+.peak-routes-panel {
+  position: absolute;
+  bottom: var(--bottom);
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: min(430px, 100% - 2 * var(--edge));
+  padding: 10px 15px 13px;
+  font-size: 13px;
+  max-height: min(55dvh, 480px);
+  overflow: auto;
+}
+.peak-routes-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #105948;
+}
+.peak-routes-heading > span { display: grid; min-width: 0; }
+.peak-routes-heading small { overflow: hidden; color: #596865; text-overflow: ellipsis; white-space: nowrap; }
+.peak-routes-heading button { display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; border-radius: 8px; }
+.peak-routes-heading button:hover { background: #eef6f2; }
+.peak-routes-panel > p { color: #536461; font-size: 12px; margin-top: 8px; }
+.peak-routes-intro { border-top: 1px solid #dce3e0; padding-top: 7px; }
+.peak-routes-list { display: grid; gap: 6px; margin-top: 8px; }
+.peak-route-choice {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 54px;
+  padding: 6px 9px;
+  border: 1px solid #e0e8e3;
+  border-radius: 9px;
+  text-align: left;
+  background: #fff;
+}
+.peak-route-choice:hover, .peak-route-choice[aria-pressed=true] { background: #eef6f2; border-color: #a6c7b8; }
+.peak-route-number { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 800; }
+.peak-route-place, .peak-route-stats { display: grid; min-width: 0; }
+.peak-route-place small, .peak-route-stats small { color: #596865; font-size: 11px; }
+.peak-route-place small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peak-route-stats { text-align: right; font-variant-numeric: tabular-nums; }
+.peak-route-detail { border-top: 1px solid #dce3e0; margin-top: 9px; padding-top: 5px; }
+.peak-route-detail-heading, .peak-route-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.peak-route-detail-heading { color: #105948; }
+.peak-route-detail-heading button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: #105948; }
+.peak-route-detail-heading button:hover { background: #eef6f2; }
+.peak-route-summary { font-variant-numeric: tabular-nums; }
+.peak-route-summary > strong { font-size: 18px; }
+.peak-route-summary > span { color: #536461; font-size: 12px; }
+.peak-routes-panel .elevation-chart { margin-top: 4px; }
+.peak-routes-panel p { margin-top: 5px; color: #536461; font-size: 11px; }
+.peak-routes-panel .peak-route-elevation-note { margin-top: 1px; font-size: 10px; }
+.peak-routes-panel .peak-route-breakdown { border-top: 1px solid #e0e8e3; padding-top: 5px; font-variant-numeric: tabular-nums; }
+
 @media (max-width: 1100px) {
   main:has(.route-panel:not([hidden])) .readout,
-  main:has(.route-panel:not([hidden])) .maplibregl-ctrl-scale { display: none; }
+  main:has(.peak-routes-panel) .readout,
+  main:has(.route-panel:not([hidden])) .maplibregl-ctrl-scale,
+  main:has(.peak-routes-panel) .maplibregl-ctrl-scale { display: none; }
   .route-panel { bottom: calc(env(safe-area-inset-bottom) + 32px); }
 }
 

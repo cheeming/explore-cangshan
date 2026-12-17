@@ -37,6 +37,7 @@ export const style: StyleSpecification = {
   sprite: `${maps}sprites/light`,
   sources: {
     route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    'peak-routes': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
     landmarks: { type: 'geojson', data: `${maps}cangshan-pois.geojson` },
     contours: {
       type: 'vector',

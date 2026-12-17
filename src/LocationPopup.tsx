@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Popup, type Map } from 'maplibre-gl'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, Mountain } from 'lucide-react'
 import { category, type Place } from './places'
 
 type Props = {
@@ -9,9 +9,10 @@ type Props = {
   place: Place
   onClose: (value: null) => void
   onRoute?: (side: 'start' | 'end') => void
+  onExplore?: () => void
 }
 
-export function LocationPopup({ map, place, onClose, onRoute }: Props) {
+export function LocationPopup({ map, place, onClose, onRoute, onExplore }: Props) {
   const [body] = useState(() => document.createElement('div'))
   const [copyLabel, setCopyLabel] = useState('Copy coordinates')
   const { kind, name, pinyin, english, elevation, elevationSource, lng, lat } = place
@@ -47,6 +48,8 @@ export function LocationPopup({ map, place, onClose, onRoute }: Props) {
       {Math.round(elevation).toLocaleString('en')} m{elevationSource === 'dem' ? ' (Copernicus DEM GLO-30)' : ''}
     </p>}
     <p className="coordinates">{point}</p>
+    {kind === 'peak' && onExplore &&
+      <button className="explore-routes" onClick={onExplore}><Mountain size={16} /> Explore hiking routes</button>}
     {onRoute && <div className="route-actions">
       <button onClick={() => onRoute('start')}>Set start</button>
       <button onClick={() => onRoute('end')}>Set end</button>

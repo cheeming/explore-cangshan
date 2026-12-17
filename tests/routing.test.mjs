@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { findRoute, toGpx } from '../src/routing.ts'
+import { findRoute, findTrailheadRoutes, toGpx } from '../src/routing.ts'
 import { accessible, walkableWay } from '../scripts/walking.mjs'
 
 test('pedestrian access takes precedence, but blocked nodes and technical routes stay excluded', () => {
@@ -41,4 +41,68 @@ test('never connects crossing lines or invents an off-path link', () => {
   const network = { nodes, edges: [[0, 1, 'path', false], [2, 3, 'service', false]] }
   assert.match(findRoute(network, nodes[0], nodes[3]).error, /connected/)
   assert.match(findRoute(network, nodes[0], [101, 26]).error, /150 m of the end/)
+})
+
+test('discovers distinct road-to-trail approaches and respects one-way walking direction', () => {
+  const nodes = [
+    [100, 25], [100, 25.01], [100, 25.02],       // approach one and summit
+    [100.02, 25], [100.01, 25.01],               // approach two
+    [99.999, 25], [100.021, 25],                 // road access
+    [100.04, 25], [100.03, 25.01], [100.041, 25], // one-way dead end
+    [100.0005, 25], [100.0015, 25],              // duplicate nearby trailhead
+    [100.12, 25.12], [100.121, 25.12],           // outside the 15 km radius
+  ]
+  const edges = [
+    [0, 1, 'path', false], [1, 2, 'footway', false], [5, 0, 'residential', false],
+    [3, 4, 'track', false], [4, 2, 'path', false], [3, 6, 'service', false],
+    [8, 7, 'path', true], [7, 9, 'residential', false],
+    [10, 1, 'path', false], [10, 11, 'residential', false],
+    [12, 2, 'path', false], [12, 13, 'residential', false],
+  ]
+  const result = findTrailheadRoutes({ nodes, edges }, nodes[2])
+  assert.equal(result.routes.length, 2)
+  assert.deepEqual(result.routes.map(({ start }) => start), [nodes[3], nodes[10]])
+  for (const { route } of result.routes) {
+    assert.deepEqual(route.line.at(-1), nodes[2])
+    assert.ok(route.breakdown.roads / route.distance <= 0.1 + 1e-9)
+  }
+})
+
+test('rejects one-way approaches longer than 15 km', () => {
+  const nodes = [
+    [100, 25], [100.04, 25], [100.04, 25.04], [100, 25.04], [100, 25.01],
+    [100.04, 25.01], [100.04, 25.05], [100, 25.05], [100, 25.02], [100.04, 25.02],
+    [100.04, 25.06], [99.999, 25],
+  ]
+  const edges = nodes.slice(1, 11).map((_, index) => [index, index + 1, 'path', false])
+  edges.push([0, 11, 'residential', false])
+  assert.deepEqual(findTrailheadRoutes({ nodes, edges }, nodes[10]).routes, [])
+})
+
+test('allows a one-way approach with exactly 10 percent road distance', () => {
+  const nodes = [
+    [100, 25], [100, 25.08], [100, 25.09], [100, 25.10], [99.999, 25],
+  ]
+  const edges = [
+    [0, 1, 'path', false], [1, 2, 'residential', false],
+    [2, 3, 'path', false], [0, 4, 'residential', false],
+  ]
+  const result = findTrailheadRoutes({ nodes, edges }, nodes[3]).routes
+  assert.equal(result.length, 1)
+  assert.deepEqual(result[0].start, nodes[0])
+  assert.ok(Math.abs(result[0].route.breakdown.roads / result[0].route.distance - 0.1) < 1e-9)
+})
+
+test('rejects a route over 10 percent road distance but keeps its trail-only suffix', () => {
+  const nodes = [
+    [100, 25], [100.05, 25], [100.07, 25], [100.09, 25], [99.999, 25],
+  ]
+  const edges = [
+    [0, 1, 'path', false], [1, 2, 'residential', false],
+    [2, 3, 'path', false], [0, 4, 'residential', false],
+  ]
+  const result = findTrailheadRoutes({ nodes, edges }, nodes[3]).routes
+  assert.ok(result.some(({ start }) => start[0] === nodes[2][0] && start[1] === nodes[2][1]))
+  assert.ok(!result.some(({ start }) => start[0] === nodes[0][0] && start[1] === nodes[0][1]))
+  assert.ok(result.every(({ route }) => route.breakdown.roads / route.distance <= 0.1 + 1e-9))
 })

@@ -99,6 +99,20 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
       'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 1.6, 18, 2.5],
     },
   }, {
+    id: 'peak-routes-outline', type: 'line', source: 'peak-routes',
+    paint: {
+      'line-color': '#fffdf6',
+      'line-width': ['case', ['==', ['get', 'selected'], true], 9, 5],
+      'line-opacity': 0.92,
+    },
+  }, {
+    id: 'peak-routes-line', type: 'line', source: 'peak-routes',
+    paint: {
+      'line-color': ['get', 'color'],
+      'line-width': ['case', ['==', ['get', 'selected'], true], 6, 3],
+      'line-opacity': ['case', ['==', ['get', 'selected'], true], 1, 0.76],
+    },
+  }, {
     id: 'route-outline', type: 'line', source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: { 'line-width': 8, 'line-color': '#fff' },

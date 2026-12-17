@@ -23,6 +23,8 @@ export type Route = {
   elevation: ElevationStats | null
 }
 export type RouteResult = { route: Route } | { error: string }
+export type TrailheadRoute = { start: Point; route: Route }
+export type TrailheadResult = { routes: TrailheadRoute[] }
 
 const profile: Record<string, [number, keyof Route['breakdown']]> = {
   footway: [1, 'paths'], path: [1, 'paths'], steps: [1.1, 'paths'], pedestrian: [1.1, 'paths'],
@@ -73,6 +75,43 @@ function snap(nodes: NetworkNode[], edges: Edge[], point: Point) {
   edges[best] = [a, id, kind, oneWay]
   edges.push([id, b, kind, oneWay])
   return { id, offset }
+}
+
+function routeFromPath(
+  nodes: NetworkNode[],
+  edges: Edge[],
+  ids: number[],
+  edgeIds: number[],
+  offsets: [number, number],
+): Route {
+  const breakdown = { paths: 0, tracks: 0, roads: 0 }
+  const profileData: ProfilePoint[] = [{
+    point: [nodes[ids[0]][0], nodes[ids[0]][1]],
+    distance: 0,
+    elevation: Number.isFinite(nodes[ids[0]][2]) ? nodes[ids[0]][2]! : null,
+  }]
+  let routeDistance = 0
+  for (let i = 0; i < edgeIds.length; i++) {
+    const kind = edges[edgeIds[i]][2]
+    const fromId = ids[i], toId = ids[i + 1]
+    const segmentDistance = metres(nodes[fromId], nodes[toId])
+    breakdown[profile[kind][1]] += segmentDistance
+    routeDistance += segmentDistance
+    profileData.push({
+      point: [nodes[toId][0], nodes[toId][1]],
+      distance: routeDistance,
+      elevation: Number.isFinite(nodes[toId][2]) ? nodes[toId][2]! : null,
+    })
+  }
+  const distance = breakdown.paths + breakdown.tracks + breakdown.roads
+  return {
+    line: profileData.map(sample => sample.point),
+    distance,
+    offsets,
+    breakdown,
+    profile: profileData,
+    elevation: summarizeElevation(profileData),
+  }
 }
 
 export function findRoute(network: Network, start: Point, end: Point): RouteResult {
@@ -131,37 +170,142 @@ export function findRoute(network: Network, start: Point, end: Point): RouteResu
   }
   const ids = reverseIds.reverse()
   const arcs = reverseArcs.reverse()
-  const breakdown = { paths: 0, tracks: 0, roads: 0 }
-  const profileData: ProfilePoint[] = [{
-    point: [nodes[ids[0]][0], nodes[ids[0]][1]],
-    distance: 0,
-    elevation: Number.isFinite(nodes[ids[0]][2]) ? nodes[ids[0]][2]! : null,
-  }]
-  let routeDistance = 0
-  for (let i = 0; i < arcs.length; i++) {
-    const arc = arcs[i]
-    const [, , kind] = edges[arc >> 1]
-    const fromId = ids[i], toId = ids[i + 1]
-    const segmentDistance = metres(nodes[fromId], nodes[toId])
-    breakdown[profile[kind][1]] += segmentDistance
-    routeDistance += segmentDistance
-    profileData.push({
-      point: [nodes[toId][0], nodes[toId][1]],
-      distance: routeDistance,
-      elevation: Number.isFinite(nodes[toId][2]) ? nodes[toId][2]! : null,
+  return { route: routeFromPath(nodes, edges, ids, arcs.map(arc => arc >> 1), [from.offset, to.offset]) }
+}
+
+const trailheadRadius = 15_000
+const maximumTrailDistance = 15_000
+const maximumRoadShare = 0.1
+const trailheadClusterRadius = 300
+const maximumRouteOverlap = 0.8
+const maximumTrailheads = 10
+
+export function findTrailheadRoutes(network: Network, peak: Point): TrailheadResult {
+  const nodes = network.nodes.slice()
+  const edges = network.edges.slice()
+  const target = snap(nodes, edges, peak)
+  if (!target) return { routes: [] }
+
+  // Search backwards from the summit, retaining the best known path from every
+  // node to it. Reverse arcs preserve the walking direction of one-way ways.
+  const head = new Int32Array(nodes.length).fill(-1)
+  const nextArc = new Int32Array(edges.length * 2)
+  const predecessor = new Int32Array(edges.length * 2)
+  const arcEdge = new Int32Array(edges.length * 2)
+  const lengths = new Float64Array(edges.length)
+  const edgeKinds = new Uint8Array(edges.length)
+  const incidentKinds = new Uint8Array(nodes.length)
+  let arcCount = 0
+  const roadKind = 1, pathKind = 2, trackKind = 4
+
+  function addReverseArc(at: number, from: number, edge: number) {
+    predecessor[arcCount] = from
+    arcEdge[arcCount] = edge
+    nextArc[arcCount] = head[at]
+    head[at] = arcCount++
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const [a, b, kind, oneWay] = edges[i]
+    lengths[i] = metres(nodes[a], nodes[b])
+    const category = profile[kind][1]
+    const flag = kind === 'track' ? trackKind : category === 'paths' ? pathKind : roadKind
+    edgeKinds[i] = flag
+    incidentKinds[a] |= flag
+    incidentKinds[b] |= flag
+    addReverseArc(b, a, i)
+    if (!oneWay) addReverseArc(a, b, i)
+  }
+
+  const costs = new Float64Array(nodes.length).fill(Infinity)
+  const distances = new Float64Array(nodes.length)
+  const pathDistances = new Float64Array(nodes.length)
+  const trackDistances = new Float64Array(nodes.length)
+  const roadDistances = new Float64Array(nodes.length)
+  const nextNode = new Int32Array(nodes.length).fill(-1)
+  const nextEdge = new Int32Array(nodes.length).fill(-1)
+  const queue = new TinyQueue<{ id: number; cost: number }>([], (a, b) => a.cost - b.cost)
+  costs[target.id] = 0
+  queue.push({ id: target.id, cost: 0 })
+  while (queue.length) {
+    const current = queue.pop()!
+    const id = current.id
+    if (current.cost !== costs[id]) continue
+    for (let arc = head[id]; arc !== -1; arc = nextArc[arc]) {
+      const from = predecessor[arc]
+      const edge = arcEdge[arc]
+      const [,, kind] = edges[edge]
+      const distance = lengths[edge]
+      const candidate = current.cost + distance * profile[kind][0]
+      if (candidate >= costs[from]) continue
+      costs[from] = candidate
+      distances[from] = distances[id] + distance
+      pathDistances[from] = pathDistances[id] + (edgeKinds[edge] === pathKind ? distance : 0)
+      trackDistances[from] = trackDistances[id] + (edgeKinds[edge] === trackKind ? distance : 0)
+      roadDistances[from] = roadDistances[id] + (edgeKinds[edge] === roadKind ? distance : 0)
+      nextNode[from] = id
+      nextEdge[from] = edge
+      queue.push({ id: from, cost: candidate })
+    }
+  }
+
+  const latitudeRadius = trailheadRadius / 110_000
+  const longitudeRadius = latitudeRadius / Math.max(0.1, Math.cos(peak[1] * rad))
+  const candidates: number[] = []
+  for (let id = 0; id < nodes.length; id++) {
+    const flags = incidentKinds[id]
+    if (!(flags & roadKind) || !(flags & (pathKind | trackKind))) continue
+    const [lng, lat] = nodes[id]
+    if (Math.abs(lat - peak[1]) > latitudeRadius || Math.abs(lng - peak[0]) > longitudeRadius) continue
+    if (metres([lng, lat], peak) > trailheadRadius) continue
+    if (!Number.isFinite(costs[id]) || distances[id] === 0 || distances[id] > maximumTrailDistance) continue
+    if (roadDistances[id] / distances[id] > maximumRoadShare + 1e-9) continue
+    candidates.push(id)
+  }
+
+  // Prefer longer, trail-dominant approaches so road junctions along the same
+  // final trail collapse to one useful trailhead instead of many near-summit starts.
+  candidates.sort((a, b) =>
+    (pathDistances[b] + trackDistances[b]) - (pathDistances[a] + trackDistances[a]) ||
+    roadDistances[a] - roadDistances[b] ||
+    costs[a] - costs[b])
+
+  const routes: TrailheadRoute[] = []
+  const selectedStarts: Point[] = []
+  const selectedEdges: Set<number>[] = []
+  const selectedLengths: number[] = []
+  for (const startId of candidates) {
+    const start: Point = [nodes[startId][0], nodes[startId][1]]
+    if (selectedStarts.some(point => metres(point, start) < trailheadClusterRadius)) continue
+
+    const ids = [startId]
+    const edgeIds: number[] = []
+    let id = startId
+    while (id !== target.id && nextNode[id] >= 0) {
+      edgeIds.push(nextEdge[id])
+      id = nextNode[id]
+      ids.push(id)
+    }
+    if (id !== target.id || edgeIds.length === 0) continue
+
+    const edgeSet = new Set(edgeIds)
+    const shared = selectedEdges.reduce((maximum, selected, index) => {
+      let length = 0
+      for (const edge of edgeSet) if (selected.has(edge)) length += lengths[edge]
+      return Math.max(maximum, length / Math.min(distances[startId], selectedLengths[index]))
+    }, 0)
+    if (shared > maximumRouteOverlap) continue
+
+    routes.push({
+      start,
+      route: routeFromPath(nodes, edges, ids, edgeIds, [0, target.offset]),
     })
+    selectedStarts.push(start)
+    selectedEdges.push(edgeSet)
+    selectedLengths.push(distances[startId])
+    if (routes.length >= maximumTrailheads) break
   }
-  const distance = breakdown.paths + breakdown.tracks + breakdown.roads
-  return {
-    route: {
-      line: profileData.map(sample => sample.point),
-      distance,
-      offsets: [from.offset, to.offset],
-      breakdown,
-      profile: profileData,
-      elevation: summarizeElevation(profileData),
-    },
-  }
+  return { routes }
 }
 
 function summarizeElevation(profile: ProfilePoint[]): ElevationStats | null {

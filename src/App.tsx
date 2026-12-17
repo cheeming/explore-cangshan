@@ -5,6 +5,7 @@ import { home, limits, style } from './config/map'
 import { addLandmarkIcons } from './config/hiking'
 import { DroppedPin } from './DroppedPin'
 import { LocationPopup } from './LocationPopup'
+import { PeakRoutesPanel } from './PeakRoutesPanel'
 import { PlaceSearch } from './PlaceSearch'
 import { RoutePanel, type Endpoints } from './RoutePanel'
 import { indexPlaces, type Place, type PlaceIndex } from './places'
@@ -48,6 +49,7 @@ export default function App() {
   const contoursVisibleRef = useRef(contoursVisible)
   const [selection, setSelection] = useState<{ map: Map; place: Place } | null>(null)
   const [endpoints, setEndpoints] = useState<Endpoints | null>(null)
+  const [peakExploration, setPeakExploration] = useState<{ map: Map; peak: Place } | null>(null)
   const [places, setPlaces] = useState<PlaceIndex | null>(null)
 
   useEffect(() => {
@@ -143,6 +145,7 @@ export default function App() {
       const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
       if (feature?.geometry.type !== 'Point') return setSelection(null)
       const [lng, lat] = feature.geometry.coordinates
+      setPeakExploration(null)
       setSelection({ map: instance, place: { lng, lat, kind: 'place', ...feature.properties } })
     })
 
@@ -183,13 +186,22 @@ export default function App() {
     const instance = map.current
     if (!instance) return
     setLocationError('')
+    setPeakExploration(null)
     instance.easeTo({ center: [place.lng, place.lat], zoom: place.kind === 'city' ? 12 : 15, duration: 650 })
     setSelection({ map: instance, place })
   }
 
   function setEndpoint(side: 'start' | 'end') {
     if (!selection) return
+    setPeakExploration(null)
     setEndpoints({ ...endpoints, map: selection.map, [side]: selection.place })
+    setSelection(null)
+  }
+
+  function explorePeak() {
+    if (!selection || selection.place.kind !== 'peak') return
+    setEndpoints(null)
+    setPeakExploration({ map: selection.map, peak: selection.place })
     setSelection(null)
   }
 
@@ -250,7 +262,7 @@ export default function App() {
       <div className="map" ref={container} />
       {selection?.place.kind === 'pin' && <DroppedPin map={selection.map} place={selection.place} onMove={movePin} />}
       {selection && <LocationPopup {...selection} onClose={setSelection}
-        onRoute={setEndpoint} />}
+        onRoute={setEndpoint} onExplore={explorePeak} />}
       <header className="panel">
         <img src={`${import.meta.env.BASE_URL}mountains.svg`} width="46" height="46" alt="" />
         <div>
@@ -259,6 +271,8 @@ export default function App() {
         </div>
       </header>
       {endpoints && <RoutePanel endpoints={endpoints} onChange={setEndpoints} hidden={!!selection} />}
+      {peakExploration && <PeakRoutesPanel map={peakExploration.map} peak={peakExploration.peak}
+        onClose={() => setPeakExploration(null)} />}
       <PlaceSearch index={places} onSelect={showPlace} />
 
       <div className="controls" role="group" aria-label="Map controls">

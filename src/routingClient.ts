@@ -1,9 +1,13 @@
-import type { RouteResult, Point } from './routing'
+import type { RouteResult, TrailheadResult, Point } from './routing'
 
 export type RoutingProgress = { loaded: number; total?: number }
-type Response = { id: number; result: RouteResult } | { id: number; progress: RoutingProgress }
+type RoutingResult = RouteResult | TrailheadResult
+type Response = { id: number; result: RoutingResult } | { id: number; progress: RoutingProgress }
+type Command =
+  | { type: 'route'; start: Point; end: Point }
+  | { type: 'trailheads'; peak: Point }
 type Pending = {
-  resolve: (result: RouteResult) => void
+  resolve: (result: RoutingResult) => void
   reject: (error: Error) => void
   onProgress?: (progress: RoutingProgress) => void
 }
@@ -51,19 +55,30 @@ function getWorker() {
   return instance
 }
 
-export function calculateRoute(start: Point, end: Point, onProgress?: (progress: RoutingProgress) => void) {
+function request<T extends RoutingResult>(
+  command: Command,
+  onProgress?: (progress: RoutingProgress) => void,
+): Promise<T> {
   if (idleTimer) clearTimeout(idleTimer)
   idleTimer = undefined
   const instance = getWorker()
   const id = ++nextId
-  return new Promise<RouteResult>((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress })
+  return new Promise<T>((resolve, reject) => {
+    pending.set(id, { resolve: result => resolve(result as T), reject, onProgress })
     try {
-      instance.postMessage({ id, start, end })
+      instance.postMessage({ id, ...command })
     } catch (error) {
       pending.delete(id)
       reject(error instanceof Error ? error : new Error(String(error)))
       if (pending.size === 0) scheduleStop()
     }
   })
+}
+
+export function calculateRoute(start: Point, end: Point, onProgress?: (progress: RoutingProgress) => void) {
+  return request<RouteResult>({ type: 'route', start, end }, onProgress)
+}
+
+export function discoverTrailheadRoutes(peak: Point, onProgress?: (progress: RoutingProgress) => void) {
+  return request<TrailheadResult>({ type: 'trailheads', peak }, onProgress)
 }

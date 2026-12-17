@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from 'react'
+import { LngLatBounds, Marker, type GeoJSONSource, type Map } from 'maplibre-gl'
+import { Download, Footprints, X } from 'lucide-react'
+import { ElevationProfile } from './ElevationProfile'
+import { discoverTrailheadRoutes, type RoutingProgress } from './routingClient'
+import { toGpx, type ProfilePoint, type TrailheadRoute } from './routing'
+import type { Place } from './places'
+
+const colors = ['#bd4b31', '#2867a2', '#27815c', '#8654a4', '#b77a20',
+  '#267d83', '#bb4779', '#65752f', '#5a5caa', '#a35628']
+const emptyFeatures = { type: 'FeatureCollection' as const, features: [] }
+
+type Props = {
+  map: Map
+  peak: Place
+  onClose: () => void
+}
+
+function distanceLabel(distance: number) {
+  return distance < 1000 ? `${Math.round(distance)} m` : `${(distance / 1000).toFixed(1)} km`
+}
+
+function coordinates([lng, lat]: [number, number]) {
+  return `${Math.abs(lat).toFixed(4)}° ${lat < 0 ? 'S' : 'N'}, ${Math.abs(lng).toFixed(4)}° ${lng < 0 ? 'W' : 'E'}`
+}
+
+function download(route: TrailheadRoute, index: number) {
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(new Blob([toGpx(route.route)], { type: 'application/gpx+xml' }))
+  link.download = `cangshan-peak-approach-${index + 1}.gpx`
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+}
+
+export function PeakRoutesPanel({ map, peak, onClose }: Props) {
+  const [routes, setRoutes] = useState<TrailheadRoute[] | null>(null)
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
+  const [progress, setProgress] = useState<RoutingProgress | null>(null)
+  const [error, setError] = useState('')
+  const [selectedProfilePoint, setSelectedProfilePoint] = useState<ProfilePoint | null>(null)
+  const trailheadMarkers = useRef<{ marker: Marker; element: HTMLButtonElement }[]>([])
+  const elevationMarker = useRef<Marker | null>(null)
+  const selected = selectedIndex === null ? null : routes?.[selectedIndex] ?? null
+
+  useEffect(() => {
+    let current = true
+    discoverTrailheadRoutes([peak.lng, peak.lat], value => {
+      if (current) setProgress(value)
+    }).then(result => {
+      if (!current) return
+      setProgress(null)
+      setRoutes(result.routes)
+    }).catch(() => {
+      if (!current) return
+      setProgress(null)
+      setError('Could not load the walking network. Check your connection and try again.')
+    })
+    return () => { current = false }
+  }, [peak.lat, peak.lng])
+
+  useEffect(() => {
+    setSelectedProfilePoint(null)
+  }, [selected])
+
+  useEffect(() => {
+    const source = map.getSource<GeoJSONSource>('peak-routes')
+    if (!routes || !source) return
+    source.setData({
+      type: 'FeatureCollection',
+      features: routes.map(({ route }, index) => ({
+        type: 'Feature',
+        properties: { color: colors[index], selected: selectedIndex === index },
+        geometry: { type: 'LineString', coordinates: route.line },
+      })),
+    })
+    return () => { source.setData(emptyFeatures) }
+  }, [map, routes, selectedIndex])
+
+  useEffect(() => {
+    if (!routes) return
+    const markers = routes.map((route, index) => {
+      const element = document.createElement('button')
+      element.type = 'button'
+      element.className = 'peak-trailhead-marker'
+      element.textContent = String(index + 1)
+      element.title = `Trailhead ${index + 1}`
+      element.setAttribute('aria-label', `Select trailhead ${index + 1}`)
+      element.style.backgroundColor = colors[index]
+      element.addEventListener('click', event => {
+        event.stopPropagation()
+        setSelectedIndex(index)
+      })
+      const marker = new Marker({ element }).setLngLat(route.start).addTo(map)
+      return { marker, element }
+    })
+    trailheadMarkers.current = markers
+    return () => {
+      markers.forEach(({ marker }) => marker.remove())
+      trailheadMarkers.current = []
+    }
+  }, [map, routes])
+
+  useEffect(() => {
+    trailheadMarkers.current.forEach(({ element }, index) => {
+      element.classList.toggle('selected', selectedIndex === index)
+    })
+  }, [routes, selectedIndex])
+
+  useEffect(() => {
+    if (!routes?.length) return
+    const fitting = selected ? [selected] : routes
+    const bounds = new LngLatBounds()
+    for (const approach of fitting) {
+      for (const point of approach.route.line) bounds.extend(point)
+    }
+    const { clientHeight: height } = map.getContainer()
+    const panelHeight = map.getContainer().parentElement?.querySelector('.peak-routes-panel')?.clientHeight || 300
+    map.fitBounds(bounds, {
+      padding: {
+        top: Math.min(100, height * 0.22),
+        bottom: Math.min(panelHeight + 24, height * 0.72),
+        left: 38, right: 38,
+      },
+      maxZoom: selected ? 15 : 13,
+      duration: 650,
+    })
+  }, [map, routes, selected])
+
+  useEffect(() => {
+    if (!selected || !selectedProfilePoint) {
+      elevationMarker.current?.remove()
+      elevationMarker.current = null
+      return
+    }
+    if (!elevationMarker.current) {
+      const element = document.createElement('span')
+      element.className = 'elevation-marker'
+      element.setAttribute('aria-hidden', 'true')
+      elevationMarker.current = new Marker({ element }).setLngLat(selectedProfilePoint.point).addTo(map)
+      return
+    }
+    elevationMarker.current.setLngLat(selectedProfilePoint.point)
+  }, [map, selected, selectedProfilePoint])
+
+  useEffect(() => () => {
+    elevationMarker.current?.remove()
+    elevationMarker.current = null
+    map.getSource<GeoJSONSource>('peak-routes')?.setData(emptyFeatures)
+  }, [map])
+
+  const panelContent = progress
+    ? <div className="network-progress">
+      <p>Loading the walking network…</p>
+      <div className="network-progress-track" role="progressbar" aria-label="Downloading walking network"
+        aria-valuemin={0} aria-valuemax={progress.total ?? progress.loaded} aria-valuenow={progress.loaded}>
+        <span className={progress.total ? '' : 'indeterminate'}
+          style={progress.total ? { width: `${Math.min(100, progress.loaded / progress.total * 100)}%` } : undefined} />
+      </div>
+      <small>{progress.total
+        ? `${Math.round(progress.loaded / progress.total * 100)}% · ${(progress.loaded / 1_048_576).toFixed(2)} / ${(progress.total / 1_048_576).toFixed(2)} MB`
+        : `${(progress.loaded / 1_048_576).toFixed(2)} MB downloaded`}</small>
+    </div>
+    : error
+      ? <p role="alert">{error}</p>
+      : routes === null
+        ? <p role="status">Searching connected trailheads…</p>
+        : routes.length === 0
+          ? <p role="status">
+            No connected one-way approaches up to 15 km with at most 10% road distance were found within 15 km of this summit.
+            Mapped trails may be incomplete; no off-trail connection is inferred.
+          </p>
+          : <>
+            <p className="peak-routes-intro">
+              {routes.length} mapped one-way {routes.length === 1 ? 'approach' : 'approaches'}
+              {' · '}routes up to 15 km · trailheads within 15 km · roads ≤10%
+            </p>
+            <div className="peak-routes-list" role="group" aria-label="Suggested trailheads">
+              {routes.map(({ start, route }, index) => (
+                <button className="peak-route-choice" key={`${start[0]}-${start[1]}`}
+                  aria-pressed={selectedIndex === index} onClick={() => setSelectedIndex(index)}>
+                  <span className="peak-route-number" style={{ backgroundColor: colors[index] }}>{index + 1}</span>
+                  <span className="peak-route-place">
+                    <strong>Trailhead {index + 1}</strong>
+                    <small>{coordinates(start)}</small>
+                  </span>
+                  <span className="peak-route-stats">
+                    <strong>{distanceLabel(route.distance)}</strong>
+                    <small>{route.elevation ? `↑ ~${route.elevation.ascent.toLocaleString('en')} m` : 'Elevation n/a'}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            {selected && <div className="peak-route-detail">
+              <div className="peak-route-detail-heading">
+                <strong>Trailhead {selectedIndex! + 1} → {peak.name ?? 'Summit'}</strong>
+                <button title="Download GPX" aria-label="Download GPX"
+                  onClick={() => download(selected, selectedIndex!)}><Download size={16} /></button>
+              </div>
+              <div className="peak-route-summary">
+                <strong>{distanceLabel(selected.route.distance)}</strong>
+                {selected.route.elevation && <span>
+                  ↑ ~{selected.route.elevation.ascent.toLocaleString('en')} m
+                  {' · '}↓ ~{selected.route.elevation.descent.toLocaleString('en')} m
+                </span>}
+              </div>
+              {selected.route.elevation && <>
+                <ElevationProfile profile={selected.route.profile} stats={selected.route.elevation}
+                  onSelect={setSelectedProfilePoint} />
+                <p className="peak-route-elevation-note">
+                  Approximate Copernicus DEM elevation · {Math.round(selected.route.elevation.coverage * 100)}% sample coverage
+                </p>
+              </>}
+              <p className="peak-route-breakdown">
+                Paths {Math.round(100 * selected.route.breakdown.paths / selected.route.distance)}%
+                {' · '}Tracks {Math.round(100 * selected.route.breakdown.tracks / selected.route.distance)}%
+                {' · '}Roads {Math.round(100 * selected.route.breakdown.roads / selected.route.distance)}%
+              </p>
+              {selected.route.offsets[1] > 0 &&
+                <p>Summit is about {Math.round(selected.route.offsets[1])} m from the nearest mapped path; that gap is not routed.</p>}
+              <p>Inferred trailhead and unverified route. Check trail access and conditions.</p>
+            </div>}
+          </>
+
+  return <section className="peak-routes-panel panel" aria-label={`Hiking approaches to ${peak.name ?? 'peak'}`}>
+    <div className="peak-routes-heading">
+      <Footprints size={18} />
+      <span><strong>Hiking approaches</strong><small>{peak.name ?? 'Selected peak'}</small></span>
+      <button title="Close hiking approaches" aria-label="Close hiking approaches" onClick={onClose}><X size={19} /></button>
+    </div>
+    {panelContent}
+  </section>
+}
