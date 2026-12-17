@@ -304,27 +304,27 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .peak-route-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  margin-top: 5px;
+  gap: 3px;
+  margin-top: 4px;
 }
 .peak-route-option {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
-  min-height: 54px;
+  gap: 5px;
+  min-height: 34px;
   min-width: 0;
   box-sizing: border-box;
-  padding: 8px 7px;
+  padding: 4px 7px;
   border: 1px solid #e0e8e3;
   border-radius: 8px;
   background: #f4f7f5;
   color: #263b36;
   cursor: pointer;
 }
-.peak-route-option input { width: 15px; height: 15px; flex: none; margin: 1px 0 0; accent-color: #105948; }
+.peak-route-option input { width: 14px; height: 14px; flex: none; margin: 1px 0 0; accent-color: #105948; }
 .peak-route-option span { display: grid; min-width: 0; }
-.peak-route-option strong { font-size: 10px; line-height: 1.25; }
-.peak-route-option small { color: #596865; font-size: 9px; line-height: 1.3; }
+.peak-route-option strong { font-size: 9.5px; line-height: 1.2; }
+.peak-route-option small { color: #596865; font-size: 8.5px; line-height: 1.2; }
 .permit-way-label { color: #9a4c16 !important; font-size: 10px !important; font-weight: 700; }
 .trail-condition-label {
   grid-column: 2 / -1;
@@ -401,8 +401,8 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   .peak-routes-panel { width: min(360px, 100% - 2 * var(--edge)); }
 }
 
-@media (max-width: 440px) {
-  .peak-route-options { grid-template-columns: 1fr; }
+@media (max-width: 600px) {
+  .peak-routes-panel { width: min(320px, 100% - 2 * var(--edge)); }
 }
 
 .readout {
