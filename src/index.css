@@ -280,7 +280,7 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   left: 50%;
   transform: translateX(-50%);
   box-sizing: border-box;
-  width: min(360px, 100% - 2 * var(--edge));
+  width: min(460px, 100% - 2 * var(--edge));
   padding: 8px 12px 10px;
   font-size: 13px;
   max-height: min(32dvh, 320px);
@@ -301,6 +301,58 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .peak-routes-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .peak-routes-panel.is-minimized { padding: 4px 8px; overflow: hidden; }
 .peak-routes-panel.is-minimized .peak-routes-heading > span { flex: 1; }
+.peak-route-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 5px;
+}
+.peak-route-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 54px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 8px 7px;
+  border: 1px solid #e0e8e3;
+  border-radius: 8px;
+  background: #f4f7f5;
+  color: #263b36;
+  cursor: pointer;
+}
+.peak-route-option input { width: 15px; height: 15px; flex: none; margin: 1px 0 0; accent-color: #105948; }
+.peak-route-option span { display: grid; min-width: 0; }
+.peak-route-option strong { font-size: 10px; line-height: 1.25; }
+.peak-route-option small { color: #596865; font-size: 9px; line-height: 1.3; }
+.permit-way-label { color: #9a4c16 !important; font-size: 10px !important; font-weight: 700; }
+.trail-condition-label {
+  grid-column: 2 / -1;
+  color: #963d24 !important;
+  font-size: 9px !important;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.peak-routes-panel .permit-way-warning {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #fff4e5;
+  color: #78420f;
+  font-size: 11px;
+}
+.peak-routes-panel .trail-condition-warning {
+  margin-top: 7px;
+  padding: 7px 8px;
+  border: 1px solid #e9c798;
+  border-radius: 7px;
+  background: #fff5e8;
+  color: #714218;
+  font-size: 11px;
+}
+.trail-condition-warning > strong { display: block; }
+.trail-condition-warning ul { display: grid; gap: 2px; margin: 4px 0; padding-left: 17px; }
+.trail-condition-warning small { display: block; line-height: 1.4; }
 .peak-routes-panel > p { color: #536461; font-size: 12px; margin-top: 8px; }
 .peak-routes-intro { border-top: 1px solid #dce3e0; padding-top: 7px; }
 .peak-routes-list { display: grid; gap: 4px; margin-top: 6px; }
@@ -343,6 +395,14 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
   main:has(.route-panel:not([hidden])) .maplibregl-ctrl-scale,
   main:has(.peak-routes-panel) .maplibregl-ctrl-scale { display: none; }
   .route-panel { bottom: calc(env(safe-area-inset-bottom) + 32px); }
+}
+
+@media (max-width: 850px) {
+  .peak-routes-panel { width: min(360px, 100% - 2 * var(--edge)); }
+}
+
+@media (max-width: 440px) {
+  .peak-route-options { grid-template-columns: 1fr; }
 }
 
 .readout {

@@ -3,7 +3,9 @@ import { LngLatBounds, Marker, type GeoJSONSource, type Map } from 'maplibre-gl'
 import { ChevronDown, ChevronUp, Download, Footprints, X } from 'lucide-react'
 import { ElevationProfile } from './ElevationProfile'
 import { discoverTrailheadRoutes, type RoutingProgress } from './routingClient'
-import { toGpx, type ProfilePoint, type TrailheadRoute } from './routing'
+import {
+  toGpx, trailConditionLabel, type ProfilePoint, type TrailheadRoute,
+} from './routing'
 import type { Place } from './places'
 
 const colors = ['#bd4b31', '#2867a2', '#27815c', '#8654a4', '#b77a20',
@@ -36,6 +38,10 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
   const [routes, setRoutes] = useState<TrailheadRoute[] | null>(null)
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [minimized, setMinimized] = useState(false)
+  const [includePermitWays, setIncludePermitWays] = useState(true)
+  const [includeDemandingHiking, setIncludeDemandingHiking] = useState(true)
+  const [includeAlpineHiking, setIncludeAlpineHiking] = useState(true)
+  const [includePoorVisibility, setIncludePoorVisibility] = useState(true)
   const [progress, setProgress] = useState<RoutingProgress | null>(null)
   const [error, setError] = useState('')
   const [selectedProfilePoint, setSelectedProfilePoint] = useState<ProfilePoint | null>(null)
@@ -45,7 +51,16 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
 
   useEffect(() => {
     let current = true
-    discoverTrailheadRoutes([peak.lng, peak.lat], value => {
+    setRoutes(null)
+    setSelectedIndex(null)
+    setError('')
+    setProgress(null)
+    discoverTrailheadRoutes([peak.lng, peak.lat], {
+      includePermitWays,
+      includeDemandingHiking,
+      includeAlpineHiking,
+      includePoorVisibility,
+    }, value => {
       if (current) setProgress(value)
     }).then(result => {
       if (!current) return
@@ -57,7 +72,10 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
       setError('Could not load the walking network. Check your connection and try again.')
     })
     return () => { current = false }
-  }, [peak.lat, peak.lng])
+  }, [
+    peak.lat, peak.lng, includePermitWays, includeDemandingHiking,
+    includeAlpineHiking, includePoorVisibility,
+  ])
 
   useEffect(() => {
     setSelectedProfilePoint(null)
@@ -167,15 +185,18 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
         ? <p role="status">Searching connected trailheads…</p>
         : routes.length === 0
           ? <p role="status">
-            No connected one-way approaches up to 12 km with at most 10% road distance at or below 2,000 m were found within 15 km of this summit.
-            Road segments above 2,000 m are exempt.
-            Mapped trails may be incomplete; no off-trail connection is inferred.
+            No connected one-way approaches up to 12 km ending on a mapped trail within 500 m of this summit, with at most 10% road distance at or below 2,050 m, were found within 15 km.
+            Road segments above 2,050 m are exempt.
+            {!includePermitWays && ' You can also try enabling permit-required ways if you have permission.'}
+            {(!includeDemandingHiking || !includeAlpineHiking || !includePoorVisibility) &&
+              ' Some technical or poor-visibility trails are currently excluded by the options below.'}
+            The gap between the mapped trail and summit is not routed.
           </p>
           : <>
             <p className="peak-routes-intro">
               {routes.length} mapped one-way {routes.length === 1 ? 'approach' : 'approaches'}
-              {' · '}routes up to 12 km · trailheads within 15 km
-              {' · '}road share ≤10% at/below 2,000 m; higher roads exempt
+              {' · '}routes up to 12 km · trailheads within 15 km · trail ends within 500 m of summit
+              {' · '}road share ≤10% at/below 2,050 m; higher roads exempt
             </p>
             <div className="peak-routes-list" role="group" aria-label="Suggested trailheads">
               {routes.map(({ start, route }, index) => (
@@ -189,13 +210,18 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
                   <span className="peak-route-stats">
                     <strong>{distanceLabel(route.distance)}</strong>
                     <small>{route.elevation ? `↑ ~${route.elevation.ascent.toLocaleString('en')} m` : 'Elevation n/a'}</small>
+                    {route.usesPermitWays && <small className="permit-way-label">Permission may be required</small>}
                   </span>
+                  {route.trailConditions.length > 0 &&
+                    <small className="trail-condition-label">
+                      {route.trailConditions.map(trailConditionLabel).join(' · ')}
+                    </small>}
                 </button>
               ))}
             </div>
             {selected && <div className="peak-route-detail">
               <div className="peak-route-detail-heading">
-                <strong>Trailhead {selectedIndex! + 1} → {peak.name ?? 'Summit'}</strong>
+                <strong>Trailhead {selectedIndex! + 1} → near {peak.name ?? 'summit'}</strong>
                 <button title="Download GPX" aria-label="Download GPX"
                   onClick={() => download(selected, selectedIndex!)}><Download size={16} /></button>
               </div>
@@ -220,10 +246,26 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
               </p>
               {selected.route.highElevationRoadDistance > 0 &&
                 <p className="peak-route-road-note">
-                  {Math.round(100 * selected.route.highElevationRoadDistance / selected.route.distance)}% of the route uses roads above 2,000 m, exempt from the 10% road limit.
+                  {Math.round(100 * selected.route.highElevationRoadDistance / selected.route.distance)}% of the route uses roads above 2,050 m, exempt from the 10% road limit.
                 </p>}
+              {selected.route.usesPermitWays &&
+                <p className="permit-way-warning" role="note">
+                  This route uses permit-required mapped ways. Permission may be required; locked gates and explicit pedestrian restrictions remain excluded.
+                </p>}
+              {selected.route.trailConditions.length > 0 &&
+                <div className="trail-condition-warning" role="note">
+                  <strong>Mapped trail conditions — verify before attempting</strong>
+                  <ul>
+                    {selected.route.trailConditions.map(condition => (
+                      <li key={`${condition.sacScale ?? ''}-${condition.trailVisibility ?? ''}`}>
+                        {trailConditionLabel(condition)} · about {distanceLabel(condition.distance)} of this route
+                      </li>
+                    ))}
+                  </ul>
+                  <small>These OpenStreetMap ratings may be incomplete or out of date. T3/T4 terrain and poor visibility can require mountaineering skills and equipment.</small>
+                </div>}
               {selected.route.offsets[1] > 0 &&
-                <p>Summit is about {Math.round(selected.route.offsets[1])} m from the nearest mapped path; that gap is not routed.</p>}
+                <p>Mapped route ends about {Math.round(selected.route.offsets[1])} m from the summit; that gap is not included in the route or GPX.</p>}
               <p>Inferred trailhead and unverified route. Check trail access and conditions.</p>
             </div>}
           </>
@@ -234,7 +276,7 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
       <Footprints size={18} />
       <span>
         <strong>{minimized && selected
-          ? `Trailhead ${selectedIndex! + 1} → ${peak.name ?? 'Summit'}`
+          ? `Trailhead ${selectedIndex! + 1} → near ${peak.name ?? 'summit'}`
           : 'Hiking approaches'}</strong>
         <small>{minimized && selected
           ? `${distanceLabel(selected.route.distance)} · route shown on map`
@@ -251,6 +293,40 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
       <button className="peak-routes-close" title="Close hiking approaches" aria-label="Close hiking approaches"
         onClick={onClose}><X size={19} /></button>
     </div>
+    {!minimized && <div className="peak-route-options" role="group" aria-label="Approach inclusion options">
+      <label className="peak-route-option">
+        <input type="checkbox" checked={includePermitWays}
+          onChange={event => setIncludePermitWays(event.currentTarget.checked)} />
+        <span>
+          <strong>Permit-required ways</strong>
+          <small>Permission may be needed.</small>
+        </span>
+      </label>
+      <label className="peak-route-option">
+        <input type="checkbox" checked={includeDemandingHiking}
+          onChange={event => setIncludeDemandingHiking(event.currentTarget.checked)} />
+        <span>
+          <strong>Demanding hiking (T3)</strong>
+          <small>Mountain-hiking terrain.</small>
+        </span>
+      </label>
+      <label className="peak-route-option">
+        <input type="checkbox" checked={includeAlpineHiking}
+          onChange={event => setIncludeAlpineHiking(event.currentTarget.checked)} />
+        <span>
+          <strong>Alpine hiking (T4)</strong>
+          <small>Alpine skills may be needed.</small>
+        </span>
+      </label>
+      <label className="peak-route-option">
+        <input type="checkbox" checked={includePoorVisibility}
+          onChange={event => setIncludePoorVisibility(event.currentTarget.checked)} />
+        <span>
+          <strong>Poor-visibility trails</strong>
+          <small>OSM tags “horrible” or “no”.</small>
+        </span>
+      </label>
+    </div>}
     {!minimized && panelContent}
   </section>
 }

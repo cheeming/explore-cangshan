@@ -1,11 +1,11 @@
-import type { RouteResult, TrailheadResult, Point } from './routing'
+import type { RouteResult, TrailheadResult, Point, TrailheadOptions } from './routing'
 
 export type RoutingProgress = { loaded: number; total?: number }
 type RoutingResult = RouteResult | TrailheadResult
 type Response = { id: number; result: RoutingResult } | { id: number; progress: RoutingProgress }
 type Command =
   | { type: 'route'; start: Point; end: Point }
-  | { type: 'trailheads'; peak: Point }
+  | { type: 'trailheads'; peak: Point; options: TrailheadOptions }
 type Pending = {
   resolve: (result: RoutingResult) => void
   reject: (error: Error) => void
@@ -79,6 +79,10 @@ export function calculateRoute(start: Point, end: Point, onProgress?: (progress:
   return request<RouteResult>({ type: 'route', start, end }, onProgress)
 }
 
-export function discoverTrailheadRoutes(peak: Point, onProgress?: (progress: RoutingProgress) => void) {
-  return request<TrailheadResult>({ type: 'trailheads', peak }, onProgress)
+export function discoverTrailheadRoutes(
+  peak: Point,
+  options: TrailheadOptions,
+  onProgress?: (progress: RoutingProgress) => void,
+) {
+  return request<TrailheadResult>({ type: 'trailheads', peak, options }, onProgress)
 }

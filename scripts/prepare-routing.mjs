@@ -4,7 +4,7 @@ import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { gzipSync } from 'node:zlib'
 import { readOsmPbf } from '@osmix/pbf'
-import { accessible, walkableWay } from './walking.mjs'
+import { accessible, permissionDirections, walkableWay } from './walking.mjs'
 import { elevationFile, loadElevationGrid } from './elevation.mjs'
 import region from '../src/config/region.json' with { type: 'json' }
 
@@ -72,11 +72,14 @@ for await (const block of blocks) {
     }
     for (const way of group.ways ?? []) {
       const t = tags(way)
-      if (!walkableWay(t)) continue
+      if (!walkableWay(t, true, true, true, true)) continue
       const direction = t['oneway:foot']
       const forward = direction !== '-1' && !['no', 'private'].includes(t['foot:forward'])
       const backward = !['yes', '1', 'true'].includes(direction) && !['no', 'private'].includes(t['foot:backward'])
       if (!forward && !backward) continue
+      const permissionMask = permissionDirections(t)
+      const edgePermissionMask = forward ? permissionMask
+        : ((permissionMask & 1) ? 2 : 0) | ((permissionMask & 2) ? 1 : 0)
       let ref = 0, previous
       for (const delta of way.refs) {
         ref += delta
@@ -94,10 +97,12 @@ for await (const block of blocks) {
             const lng = nodes[a][0] + (nodes[b][0] - nodes[a][0]) * fraction
             const lat = nodes[a][1] + (nodes[b][1] - nodes[a][1]) * fraction
             const next = nodes.push([lng, lat, elevation.sample(lng, lat)]) - 1
-            edges.push([forward ? last : next, forward ? next : last, t.highway, !(forward && backward)])
+            edges.push([forward ? last : next, forward ? next : last, t.highway, !(forward && backward),
+              edgePermissionMask, t.sac_scale ?? null, t.trail_visibility ?? null])
             last = next
           }
-          edges.push([forward ? last : b, forward ? b : last, t.highway, !(forward && backward)])
+          edges.push([forward ? last : b, forward ? b : last, t.highway, !(forward && backward),
+            edgePermissionMask, t.sac_scale ?? null, t.trail_visibility ?? null])
         }
         // Never join across a missing, blocked or out-of-bounds node.
         previous = current

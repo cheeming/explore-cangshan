@@ -1,8 +1,10 @@
-import { findRoute, findTrailheadRoutes, type Network, type Point } from './routing'
+import {
+  findRoute, findTrailheadRoutes, type Network, type Point, type TrailheadOptions,
+} from './routing'
 
 type Request =
   | { id: number; type: 'route'; start: Point; end: Point }
-  | { id: number; type: 'trailheads'; peak: Point }
+  | { id: number; type: 'trailheads'; peak: Point; options: TrailheadOptions }
 
 async function loadNetwork(id: number) {
   const response = await fetch(`${location.origin}${import.meta.env.BASE_URL}maps/cangshan-routing.bin`)
@@ -29,7 +31,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
     const graph = await network
     const result = data.type === 'route'
       ? findRoute(graph, data.start, data.end)
-      : findTrailheadRoutes(graph, data.peak)
+      : findTrailheadRoutes(graph, data.peak, data.options)
     self.postMessage({ id: data.id, result })
   } catch (error) {
     console.error(error)
