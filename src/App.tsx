@@ -50,7 +50,12 @@ export default function App() {
   const [selection, setSelection] = useState<{ map: Map; place: Place } | null>(null)
   const [endpoints, setEndpoints] = useState<Endpoints | null>(null)
   const [peakExploration, setPeakExploration] = useState<{ map: Map; peak: Place } | null>(null)
+  const peakExplorationActive = useRef(false)
   const [places, setPlaces] = useState<PlaceIndex | null>(null)
+
+  useEffect(() => {
+    peakExplorationActive.current = peakExploration !== null
+  }, [peakExploration])
 
   useEffect(() => {
     let instance: Map
@@ -92,6 +97,7 @@ export default function App() {
     let touchOrigin: { x: number; y: number } | undefined
     const canvas = instance.getCanvas()
     const dropPin = (point: { x: number; y: number }) => {
+      if (peakExplorationActive.current) return
       const { lng, lat } = instance.unproject([point.x, point.y])
       setLocationError('')
       setSelection({ map: instance, place: { kind: 'pin', name: 'Dropped pin', lng, lat } })
@@ -103,12 +109,14 @@ export default function App() {
       touchOrigin = undefined
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch' || event.button !== 0 || event.target !== canvas) return
+      if (peakExplorationActive.current || event.pointerType !== 'touch' ||
+        event.button !== 0 || event.target !== canvas) return
       lastTouch = Date.now()
       touchPointer = event.pointerId
       touchOrigin = { x: event.clientX, y: event.clientY }
       longPressTimer = window.setTimeout(() => {
         longPressTimer = undefined
+        if (peakExplorationActive.current) return
         suppressNextClick = true
         if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
         suppressClickTimer = window.setTimeout(() => { suppressNextClick = false }, 1500)
@@ -131,7 +139,7 @@ export default function App() {
     window.addEventListener('pointercancel', onPointerEnd)
     instance.on('contextmenu', event => {
       event.preventDefault()
-      if (Date.now() - lastTouch < 1500) return
+      if (peakExplorationActive.current || Date.now() - lastTouch < 1500) return
       dropPin(event.point)
     })
     instance.on('click', event => {

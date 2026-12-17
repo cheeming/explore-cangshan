@@ -1,5 +1,6 @@
 import type { ExpressionSpecification, LayerSpecification, Map } from 'maplibre-gl'
 import landmarks from './landmarks.json'
+import { steepnessColors } from '../steepness'
 
 // Draw at twice the display resolution, keeping the map independent of icon services.
 const icons = {
@@ -108,7 +109,18 @@ export function hikingStyle(base: LayerSpecification[]): LayerSpecification[] {
   }, {
     id: 'peak-routes-line', type: 'line', source: 'peak-routes',
     paint: {
-      'line-color': ['get', 'color'],
+      'line-color': [
+        'case',
+        ['==', ['get', 'selected'], true],
+        ['match', ['get', 'steepness'],
+          'gentle', steepnessColors.gentle,
+          'moderate', steepnessColors.moderate,
+          'steep', steepnessColors.steep,
+          'very-steep', steepnessColors['very-steep'],
+          'extreme', steepnessColors.extreme,
+          steepnessColors.unknown],
+        ['get', 'color'],
+      ],
       'line-width': ['case', ['==', ['get', 'selected'], true], 6, 3],
       'line-opacity': ['case', ['==', ['get', 'selected'], true], 1, 0.76],
     },

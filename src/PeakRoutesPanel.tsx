@@ -6,6 +6,7 @@ import { discoverTrailheadRoutes, type RoutingProgress } from './routingClient'
 import {
   toGpx, trailConditionLabel, type ProfilePoint, type TrailheadRoute,
 } from './routing'
+import { steepnessSegments } from './steepness'
 import type { Place } from './places'
 
 const colors = ['#bd4b31', '#2867a2', '#27815c', '#8654a4', '#b77a20',
@@ -86,11 +87,27 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
     if (!routes || !source) return
     source.setData({
       type: 'FeatureCollection',
-      features: routes.map(({ route }, index) => ({
-        type: 'Feature',
-        properties: { color: colors[index], selected: selectedIndex === index },
-        geometry: { type: 'LineString', coordinates: route.line },
-      })),
+      features: routes.flatMap(({ route }, index) => {
+        const selected = selectedIndex === index
+        const base = { color: colors[index], selected }
+        if (!selected) return [{
+          type: 'Feature' as const,
+          properties: base,
+          geometry: { type: 'LineString' as const, coordinates: route.line },
+        }]
+        const segments = steepnessSegments(route.profile, true)
+        return segments.length
+          ? segments.map(({ level, points }) => ({
+            type: 'Feature' as const,
+            properties: { ...base, steepness: level },
+            geometry: { type: 'LineString' as const, coordinates: points.map(point => point.point) },
+          }))
+          : [{
+            type: 'Feature' as const,
+            properties: { ...base, steepness: 'unknown' },
+            geometry: { type: 'LineString' as const, coordinates: route.line },
+          }]
+      }),
     })
     return () => { source.setData(emptyFeatures) }
   }, [map, routes, selectedIndex])

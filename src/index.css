@@ -268,9 +268,13 @@ button:focus-visible { outline: 3px solid #1465a0; outline-offset: 1px; }
 .elevation-chart text { fill: #63716d; font: 9px 'Manrope Variable', sans-serif; }
 .elevation-axis { stroke: #899791; stroke-width: 1; }
 .elevation-gridline { stroke: #dce3e0; stroke-width: 1; stroke-dasharray: 3 4; }
-.elevation-line { fill: none; stroke: #5841c9; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+.elevation-line { fill: none; stroke: #687780; stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
 .elevation-cursor line { stroke: #e35542; stroke-width: 1.5; stroke-dasharray: 3 3; }
-.elevation-cursor circle { fill: white; stroke: #e35542; stroke-width: 2.5; }
+.elevation-cursor circle { fill: white; stroke: #687780; stroke-width: 2.5; }
+.steepness-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 9px; margin: 0 0 2px; }
+.steepness-legend > span { display: inline-flex; align-items: center; gap: 3px; color: #536461; font-size: 8px; line-height: 1.25; white-space: nowrap; }
+.steepness-legend i { width: 10px; height: 3px; flex: none; border-radius: 2px; }
+.steepness-legend small { color: #687873; font-size: inherit; }
 .route-panel .elevation-tip { min-height: 16px; margin-top: 0; color: #263b36; font-variant-numeric: tabular-nums; }
 .route-panel .elevation-attribution { font-size: 10px; margin-top: 2px; }
 
