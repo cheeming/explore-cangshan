@@ -133,6 +133,23 @@ test('routes to a reachable mapped trail within 500 m, without routing the gap t
   assert.ok(!toGpx(route).includes(`lon="${peak[0]}"`))
 })
 
+test('prefers the closest reachable trail point even when the approach is longer', () => {
+  const peak = [100, 25]
+  const nodes = [
+    [100.007, 25], [100.005, 25], [100.003, 25], [100.001, 25], peak,
+    [100.0073, 25],
+  ]
+  const edges = [
+    [0, 1, 'path', false], [1, 2, 'path', false], [2, 3, 'path', false],
+    [3, 4, 'path', false], [0, 5, 'residential', false],
+  ]
+  const { routes } = findTrailheadRoutes({ nodes, edges }, peak)
+  assert.equal(routes.length, 1)
+  assert.deepEqual(routes[0].route.line.at(-1), peak)
+  assert.equal(routes[0].route.offsets[1], 0)
+  assert.ok(routes[0].route.distance > 700)
+})
+
 test('does not discover a peak approach when all mapped trails are more than 500 m away', () => {
   const nodes = [[100.01, 25], [100.008, 25], [100.011, 25]]
   const edges = [[0, 1, 'path', false], [0, 2, 'residential', false]]
@@ -167,8 +184,8 @@ test('peak approaches include T3/T4 and poor-visibility tags by default and repo
 
 test('permit-required approaches are opt-in and reported on the route', () => {
   const nodes = [
-    [100, 25, 2100], [100.01, 25, 2200], [100.02, 25, 2300],
-    [100.03, 25, 2400], [99.999, 25, 2100],
+    [100, 25, 2100], [100.01, 25, 2200], [100.011, 25, 2300],
+    [100.021, 25, 2400], [99.999, 25, 2100],
   ]
   const edges = [
     [0, 1, 'path', false], [1, 2, 'unclassified', false, 3],
@@ -184,7 +201,7 @@ test('permit-required approaches are opt-in and reported on the route', () => {
 
 test('prefers lower trailheads on a shared approach after considering road access', () => {
   const nodes = [
-    [100, 25, 2700], [100.008, 25, 2800], [100.04, 25, 3200], [99.999, 25, 2690],
+    [100, 25, 2700], [100.0005, 25, 2800], [100.04, 25, 3200], [99.999, 25, 2690],
   ]
   const edges = [
     [0, 1, 'unclassified', false], [1, 2, 'path', false], [0, 3, 'path', false],
@@ -273,7 +290,7 @@ test('rejects a route over 10 percent road distance but keeps its trail-only suf
   assert.ok(result.every(({ route }) => route.breakdown.roads / route.distance <= 0.1 + 1e-9))
 })
 
-test('exempts only the above-2050 m portion of road distance from the 10 percent cap', () => {
+test('counts high-elevation roads toward the 10 percent cap', () => {
   const nodes = [
     [100, 25, 1900], [100.035, 25, 1900], [100.055, 25, 2200],
     [100.10, 25, 2200], [99.999, 25, 1900],
@@ -283,14 +300,14 @@ test('exempts only the above-2050 m portion of road distance from the 10 percent
     [2, 3, 'path', false], [0, 4, 'residential', false],
   ]
   const result = findTrailheadRoutes({ nodes, edges }, nodes[3]).routes
-  const approach = result.find(({ start }) => start[0] === nodes[0][0] && start[1] === nodes[0][1])
-  assert.ok(approach)
-  assert.ok(approach.route.breakdown.roads / approach.route.distance > 0.1)
-  assert.ok(
-    (approach.route.breakdown.roads - approach.route.highElevationRoadDistance) / approach.route.distance
-      <= 0.1 + 1e-9,
-  )
-  assert.ok(Math.abs(
-    approach.route.highElevationRoadDistance / approach.route.breakdown.roads - 0.5,
-  ) < 1e-6)
+  assert.ok(!result.some(({ start }) => start[0] === nodes[0][0] && start[1] === nodes[0][1]))
+  assert.ok(result.some(({ start }) => start[0] === nodes[2][0] && start[1] === nodes[2][1]))
+  assert.ok(result.every(({ route }) => route.breakdown.roads / route.distance <= 0.1 + 1e-9))
+})
+
+test('reports the portion of route roads above 2,050 m without exempting it from filtering', () => {
+  const nodes = [[100, 25, 2000], [100.001, 25, 2100], [100.002, 25, 2000]]
+  const edges = [[0, 1, 'residential', false], [1, 2, 'residential', false]]
+  const { route } = findRoute({ nodes, edges }, nodes[0], nodes[2])
+  assert.ok(Math.abs(route.highElevationRoadDistance / route.breakdown.roads - 0.5) < 1e-6)
 })

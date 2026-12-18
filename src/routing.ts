@@ -51,7 +51,7 @@ const profile: Record<string, [number, keyof Route['breakdown']]> = {
 const snapLimit = 150
 const peakProximityLimit = 500
 const rad = Math.PI / 180
-const roadExemptionElevation = 2_050
+const highElevationRoadThreshold = 2_050
 const technicalScales = new Set(['demanding_mountain_hiking', 'alpine_hiking'])
 const poorVisibilityValues = new Set(['horrible', 'no'])
 
@@ -84,26 +84,24 @@ function metres(a: { 0: number; 1: number }, b: { 0: number; 1: number }) {
   return 12742000 * Math.asin(Math.sqrt(h))
 }
 
-function roadDistanceByElevation(
+function roadDistanceAboveElevation(
   distance: number,
   fromElevation: number | null | undefined,
   toElevation: number | null | undefined,
-) {
+): number {
   if (typeof fromElevation !== 'number' || !Number.isFinite(fromElevation) ||
     typeof toElevation !== 'number' || !Number.isFinite(toElevation)) {
-    // Missing elevation data never grants the high-altitude road exception.
-    return { belowLimit: distance, aboveLimit: 0 }
+    return 0
   }
-  const fromAbove = fromElevation > roadExemptionElevation
-  const toAbove = toElevation > roadExemptionElevation
-  if (fromAbove && toAbove) return { belowLimit: 0, aboveLimit: distance }
-  if (!fromAbove && !toAbove) return { belowLimit: distance, aboveLimit: 0 }
+  const fromAbove = fromElevation > highElevationRoadThreshold
+  const toAbove = toElevation > highElevationRoadThreshold
+  if (fromAbove && toAbove) return distance
+  if (!fromAbove && !toAbove) return 0
 
-  // Interpolate the crossing so only the part of a road above 2,050 m is exempt.
-  const crossing = (roadExemptionElevation - fromElevation) / (toElevation - fromElevation)
-  const belowFraction = fromAbove ? 1 - crossing : crossing
-  const belowLimit = distance * Math.max(0, Math.min(1, belowFraction))
-  return { belowLimit, aboveLimit: distance - belowLimit }
+  // Interpolate the crossing for an accurate high-elevation road summary.
+  const crossing = (highElevationRoadThreshold - fromElevation) / (toElevation - fromElevation)
+  const aboveFraction = fromAbove ? crossing : 1 - crossing
+  return distance * Math.max(0, Math.min(1, aboveFraction))
 }
 
 // Split a private copy of the nearest segment. A second snap can then land on
@@ -235,9 +233,9 @@ function routeFromPath(
     }
     breakdown[profile[kind][1]] += segmentDistance
     if (profile[kind][1] === 'roads') {
-      highElevationRoadDistance += roadDistanceByElevation(
+      highElevationRoadDistance += roadDistanceAboveElevation(
         segmentDistance, nodes[fromId][2], nodes[toId][2],
-      ).aboveLimit
+      )
     }
     routeDistance += segmentDistance
     profileData.push({
@@ -326,10 +324,11 @@ const trailheadRadius = 15_000
 const maximumTrailDistance = 12_000
 const maximumRoadShare = 0.1
 const trailheadClusterRadius = 300
-const summitSectionElevationDepth = 1_000
+const summitSectionElevationDepth = 700
 const minimumSummitSectionLength = 500
 const maximumRouteOverlap = 0.8
 const maximumTrailheads = 10
+const nearestSummitTargetTolerance = 5
 
 export function findTrailheadRoutes(
   network: Network,
@@ -349,6 +348,23 @@ export function findTrailheadRoutes(
   )
   if (!targetOffsets.size) return { routes: [] }
 
+  const nearestOffset = Math.min(...targetOffsets.values())
+  const nearestTargets = new Map([...targetOffsets].filter(([, offset]) =>
+    offset <= nearestOffset + nearestSummitTargetTolerance,
+  ))
+  const nearestRoutes = findTrailheadRoutesToTargets(nodes, edges, peak, nearestTargets, routeOptions)
+  return nearestRoutes.routes.length
+    ? nearestRoutes
+    : findTrailheadRoutesToTargets(nodes, edges, peak, targetOffsets, routeOptions)
+}
+
+function findTrailheadRoutesToTargets(
+  nodes: NetworkNode[],
+  edges: Edge[],
+  peak: Point,
+  targetOffsets: Map<number, number>,
+  routeOptions: Required<TrailheadOptions>,
+): TrailheadResult {
   // Search backwards from the summit, retaining the best known path from every
   // node to it. Reverse arcs preserve the walking direction of one-way ways.
   const head = new Int32Array(nodes.length).fill(-1)
@@ -356,7 +372,6 @@ export function findTrailheadRoutes(
   const predecessor = new Int32Array(edges.length * 2)
   const arcEdge = new Int32Array(edges.length * 2)
   const lengths = new Float64Array(edges.length)
-  const lowElevationRoadLengths = new Float64Array(edges.length)
   const edgeKinds = new Uint8Array(edges.length)
   const incidentKinds = new Uint8Array(nodes.length)
   const roadParents = Int32Array.from({ length: nodes.length }, (_, id) => id)
@@ -398,9 +413,6 @@ export function findTrailheadRoutes(
     const category = profile[kind][1]
     const flag = kind === 'track' ? trackKind : category === 'paths' ? pathKind : roadKind
     edgeKinds[i] = flag
-    if (flag === roadKind) {
-      lowElevationRoadLengths[i] = roadDistanceByElevation(lengths[i], nodes[a][2], nodes[b][2]).belowLimit
-    }
     const forwardAllowed = routeOptions.includePermitWays || !(permissionMask & 1)
     const backwardAllowed = !oneWay && (routeOptions.includePermitWays || !(permissionMask & 2))
     if (forwardAllowed || backwardAllowed) {
@@ -417,7 +429,6 @@ export function findTrailheadRoutes(
   const pathDistances = new Float64Array(nodes.length)
   const trackDistances = new Float64Array(nodes.length)
   const roadDistances = new Float64Array(nodes.length)
-  const lowElevationRoadDistances = new Float64Array(nodes.length)
   const nextNode = new Int32Array(nodes.length).fill(-1)
   const nextEdge = new Int32Array(nodes.length).fill(-1)
   const targetNode = new Int32Array(nodes.length).fill(-1)
@@ -443,7 +454,6 @@ export function findTrailheadRoutes(
       pathDistances[from] = pathDistances[id] + (edgeKinds[edge] === pathKind ? distance : 0)
       trackDistances[from] = trackDistances[id] + (edgeKinds[edge] === trackKind ? distance : 0)
       roadDistances[from] = roadDistances[id] + (edgeKinds[edge] === roadKind ? distance : 0)
-      lowElevationRoadDistances[from] = lowElevationRoadDistances[id] + lowElevationRoadLengths[edge]
       nextNode[from] = id
       nextEdge[from] = edge
       targetNode[from] = targetNode[id]
@@ -466,7 +476,7 @@ export function findTrailheadRoutes(
     if (Math.abs(lat - peak[1]) > latitudeRadius || Math.abs(lng - peak[0]) > longitudeRadius) continue
     if (metres([lng, lat], peak) > trailheadRadius) continue
     if (!Number.isFinite(costs[id]) || distances[id] === 0 || distances[id] > maximumTrailDistance) continue
-    if (lowElevationRoadDistances[id] / distances[id] > maximumRoadShare + 1e-9) continue
+    if (roadDistances[id] / distances[id] > maximumRoadShare + 1e-9) continue
     candidates.push(id)
   }
 

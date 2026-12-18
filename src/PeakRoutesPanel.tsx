@@ -202,8 +202,8 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
         ? <p role="status">Searching connected trailheads…</p>
         : routes.length === 0
           ? <p role="status">
-            No connected one-way approaches up to 12 km ending on a mapped trail within 500 m of this summit, with at most 10% road distance at or below 2,050 m, were found within 15 km.
-            Road segments above 2,050 m are exempt.
+            No connected one-way approaches up to 12 km ending on a mapped trail within 500 m of this summit, with at most 10% road distance, were found within 15 km.
+            All road segments count toward the road-distance limit.
             {!includePermitWays && ' You can also try enabling permit-required ways if you have permission.'}
             {(!includeDemandingHiking || !includeAlpineHiking || !includePoorVisibility) &&
               ' Some technical or poor-visibility trails are currently excluded by the options below.'}
@@ -213,7 +213,7 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
             <p className="peak-routes-intro">
               {routes.length} mapped one-way {routes.length === 1 ? 'approach' : 'approaches'}
               {' · '}routes up to 12 km · trailheads within 15 km · trail ends within 500 m of summit
-              {' · '}road share ≤10% at/below 2,050 m; higher roads exempt
+              {' · '}road share ≤10%; all roads count
             </p>
             <div className="peak-routes-list" role="group" aria-label="Suggested trailheads">
               {routes.map(({ start, route }, index) => (
@@ -263,7 +263,7 @@ export function PeakRoutesPanel({ map, peak, onClose }: Props) {
               </p>
               {selected.route.highElevationRoadDistance > 0 &&
                 <p className="peak-route-road-note">
-                  {Math.round(100 * selected.route.highElevationRoadDistance / selected.route.distance)}% of the route uses roads above 2,050 m, exempt from the 10% road limit.
+                  {Math.round(100 * selected.route.highElevationRoadDistance / selected.route.distance)}% of the route uses roads above 2,050 m; they count toward the 10% road limit.
                 </p>}
               {selected.route.usesPermitWays &&
                 <p className="permit-way-warning" role="note">

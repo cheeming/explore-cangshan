@@ -55,6 +55,7 @@ export default function App() {
 
   useEffect(() => {
     peakExplorationActive.current = peakExploration !== null
+    if (peakExploration && map.current) map.current.getCanvas().style.cursor = ''
   }, [peakExploration])
 
   useEffect(() => {
@@ -87,7 +88,9 @@ export default function App() {
     }))
 
     const clickable = ['landmarks', 'settlements', 'pois']
-    instance.on('mouseenter', clickable, () => { instance.getCanvas().style.cursor = 'pointer' })
+    instance.on('mouseenter', clickable, () => {
+      if (!peakExplorationActive.current) instance.getCanvas().style.cursor = 'pointer'
+    })
     instance.on('mouseleave', clickable, () => { instance.getCanvas().style.cursor = '' })
     let suppressNextClick = false
     let suppressClickTimer: number | undefined
@@ -152,6 +155,7 @@ export default function App() {
       const { x, y } = event.point
       const [feature] = instance.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: clickable })
       if (feature?.geometry.type !== 'Point') return setSelection(null)
+      if (peakExplorationActive.current) return
       const [lng, lat] = feature.geometry.coordinates
       setPeakExploration(null)
       setSelection({ map: instance, place: { lng, lat, kind: 'place', ...feature.properties } })
