@@ -97,8 +97,10 @@ export default function App() {
     let suppressClickTimer: number | undefined
     let longPressTimer: number | undefined
     let lastTouch = 0
-    let touchPointer: number | undefined
+    const activeTouchPointers = new Set<number>()
+    let longPressPointer: number | undefined
     let touchOrigin: { x: number; y: number } | undefined
+    let multiTouchGesture = false
     const canvas = instance.getCanvas()
     const dropPin = (point: { x: number; y: number }) => {
       if (peakExplorationActive.current) return
@@ -106,21 +108,30 @@ export default function App() {
       setLocationError('')
       setSelection({ map: instance, place: { kind: 'pin', name: 'Dropped pin', lng, lat } })
     }
-    const clearLongPress = () => {
+    const clearLongPressTimer = () => {
       if (longPressTimer !== undefined) window.clearTimeout(longPressTimer)
       longPressTimer = undefined
-      touchPointer = undefined
-      touchOrigin = undefined
     }
     const onPointerDown = (event: PointerEvent) => {
-      if (peakExplorationActive.current || event.pointerType !== 'touch' ||
-        event.button !== 0 || event.target !== canvas) return
+      if (event.pointerType !== 'touch') return
       lastTouch = Date.now()
-      touchPointer = event.pointerId
+      activeTouchPointers.add(event.pointerId)
+      if (activeTouchPointers.size > 1) {
+        // Once a pinch or other multi-touch gesture begins, never turn the
+        // remaining finger into a long press after the second finger lifts.
+        multiTouchGesture = true
+        clearLongPressTimer()
+        longPressPointer = undefined
+        touchOrigin = undefined
+        return
+      }
+      if (peakExplorationActive.current || event.button !== 0 || event.target !== canvas) return
+      longPressPointer = event.pointerId
       touchOrigin = { x: event.clientX, y: event.clientY }
       longPressTimer = window.setTimeout(() => {
         longPressTimer = undefined
-        if (peakExplorationActive.current) return
+        if (peakExplorationActive.current || multiTouchGesture ||
+          activeTouchPointers.size !== 1 || !activeTouchPointers.has(event.pointerId)) return
         suppressNextClick = true
         if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
         suppressClickTimer = window.setTimeout(() => { suppressNextClick = false }, 1500)
@@ -129,14 +140,32 @@ export default function App() {
       }, 500)
     }
     const onPointerMove = (event: PointerEvent) => {
-      if (event.pointerId !== touchPointer || !touchOrigin) return
-      if (Math.hypot(event.clientX - touchOrigin.x, event.clientY - touchOrigin.y) > 10) clearLongPress()
+      if (event.pointerId !== longPressPointer || !touchOrigin) return
+      if (Math.hypot(event.clientX - touchOrigin.x, event.clientY - touchOrigin.y) > 10) {
+        clearLongPressTimer()
+        longPressPointer = undefined
+        touchOrigin = undefined
+      }
     }
     const onPointerEnd = (event: PointerEvent) => {
-      if (event.pointerId === touchPointer) clearLongPress()
+      activeTouchPointers.delete(event.pointerId)
+      if (event.pointerId === longPressPointer) {
+        clearLongPressTimer()
+        longPressPointer = undefined
+        touchOrigin = undefined
+      }
+      if (activeTouchPointers.size === 0) {
+        // Only a completely new touch sequence may start another pin hold.
+        multiTouchGesture = false
+        clearLongPressTimer()
+        longPressPointer = undefined
+        touchOrigin = undefined
+      }
     }
     const preventContextMenu = (event: MouseEvent) => event.preventDefault()
-    canvas.addEventListener('pointerdown', onPointerDown)
+    // Track touch pointers at the window so a second finger that starts just
+    // outside the map canvas still cancels this map long-press gesture.
+    window.addEventListener('pointerdown', onPointerDown, true)
     canvas.addEventListener('contextmenu', preventContextMenu)
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', onPointerEnd)
@@ -181,9 +210,10 @@ export default function App() {
     document.addEventListener('fullscreenchange', syncFullscreen)
     return () => {
       document.removeEventListener('fullscreenchange', syncFullscreen)
-      clearLongPress()
+      clearLongPressTimer()
+      activeTouchPointers.clear()
       if (suppressClickTimer !== undefined) window.clearTimeout(suppressClickTimer)
-      canvas.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerdown', onPointerDown, true)
       canvas.removeEventListener('contextmenu', preventContextMenu)
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', onPointerEnd)
