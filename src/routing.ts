@@ -33,14 +33,19 @@ export type Route = {
   elevation: ElevationStats | null
 }
 export type RouteResult = { route: Route } | { error: string }
-export type TrailheadRoute = { start: Point; route: Route }
+export type TrailLandmark = { name: string; point: Point; kind?: string }
+type RouteChoice = { route: Route; landmarks: string[]; spur?: number }
+export type TrailheadRoute = RouteChoice & { start: Point; alternatives: RouteChoice[] }
+type ClassifiedChoice = RouteChoice & { viaPeaks: string[] }
+export type HikingApproach = ClassifiedChoice & { start: Point; alternatives: ClassifiedChoice[] }
 export type TrailheadResult = { routes: TrailheadRoute[] }
-export type TrailheadOptions = {
+type HikingFilters = {
   includePermitWays?: boolean
   includeDemandingHiking?: boolean
   includeAlpineHiking?: boolean
   includePoorVisibility?: boolean
 }
+export type TrailheadOptions = HikingFilters & { landmarks?: TrailLandmark[] }
 
 const profile: Record<string, [number, keyof Route['breakdown']]> = {
   footway: [1, 'paths'], path: [1, 'paths'], steps: [1.1, 'paths'], pedestrian: [1.1, 'paths'],
@@ -51,7 +56,7 @@ const profile: Record<string, [number, keyof Route['breakdown']]> = {
 const snapLimit = 150
 const peakProximityLimit = 500
 const rad = Math.PI / 180
-const highElevationRoadThreshold = 2_050
+export const highElevationRoadThreshold = 2_100
 const technicalScales = new Set(['demanding_mountain_hiking', 'alpine_hiking'])
 const poorVisibilityValues = new Set(['horrible', 'no'])
 
@@ -70,7 +75,7 @@ function edgeHasExcludedHikingConditions(edge: Edge) {
 
 function edgeAllowedForTrailhead(
   edge: Edge,
-  options: Required<TrailheadOptions>,
+  options: Required<HikingFilters>,
 ) {
   if (edge[5] === 'demanding_mountain_hiking' && !options.includeDemandingHiking) return false
   if (edge[5] === 'alpine_hiking' && !options.includeAlpineHiking) return false
@@ -104,6 +109,17 @@ function roadDistanceAboveElevation(
   return distance * Math.max(0, Math.min(1, aboveFraction))
 }
 
+function segmentProjection(a: NetworkNode, b: NetworkNode, point: Point, scale: number) {
+  const dx = (b[0] - a[0]) * scale, dy = b[1] - a[1]
+  const length2 = dx * dx + dy * dy
+  if (!length2) return null
+  const fraction = Math.max(0, Math.min(1,
+    ((point[0] - a[0]) * scale * dx + (point[1] - a[1]) * dy) / length2,
+  ))
+  const projected: Point = [a[0] + (b[0] - a[0]) * fraction, a[1] + dy * fraction]
+  return { fraction, projected, offset: metres(projected, point) }
+}
+
 // Split a private copy of the nearest segment. A second snap can then land on
 // either half of the same segment without losing its pedestrian direction.
 function snap(nodes: NetworkNode[], edges: Edge[], point: Point) {
@@ -115,17 +131,12 @@ function snap(nodes: NetworkNode[], edges: Edge[], point: Point) {
     if (edgeHasExcludedHikingConditions(edges[i])) continue
     const a = nodes[edges[i][0]], b = nodes[edges[i][1]]
     if (Math.min(a[1], b[1]) > point[1] + radius || Math.max(a[1], b[1]) < point[1] - radius) continue
-    const dx = (b[0] - a[0]) * scale, dy = b[1] - a[1]
-    const length2 = dx * dx + dy * dy
-    if (!length2) continue
-    const t = Math.max(0, Math.min(1, ((point[0] - a[0]) * scale * dx + (point[1] - a[1]) * dy) / length2))
-    const candidate: Point = [a[0] + (b[0] - a[0]) * t, a[1] + dy * t]
-    const gap = metres(candidate, point)
-    if (gap < offset) {
+    const match = segmentProjection(a, b, point, scale)
+    if (match && match.offset < offset) {
       best = i
-      offset = gap
-      projected = candidate
-      fraction = t
+      offset = match.offset
+      projected = match.projected
+      fraction = match.fraction
     }
   }
   if (offset > snapLimit) return null
@@ -146,7 +157,7 @@ function nearbyTrailTargets(
   edges: Edge[],
   peak: Point,
   includePermitWays: boolean,
-  options: Required<TrailheadOptions>,
+  options: Required<HikingFilters>,
 ) {
   const targets = new Map<number, number>()
   const scale = Math.cos(peak[1] * rad)
@@ -165,19 +176,9 @@ function nearbyTrailTargets(
     if (Math.min(nodes[a][1], nodes[b][1]) > peak[1] + radius ||
       Math.max(nodes[a][1], nodes[b][1]) < peak[1] - radius) continue
 
-    const dx = (nodes[b][0] - nodes[a][0]) * scale
-    const dy = nodes[b][1] - nodes[a][1]
-    const length2 = dx * dx + dy * dy
-    if (!length2) continue
-    const fraction = Math.max(0, Math.min(1,
-      ((peak[0] - nodes[a][0]) * scale * dx + (peak[1] - nodes[a][1]) * dy) / length2,
-    ))
-    const point: Point = [
-      nodes[a][0] + (nodes[b][0] - nodes[a][0]) * fraction,
-      nodes[a][1] + dy * fraction,
-    ]
-    const offset = metres(point, peak)
-    if (offset > peakProximityLimit) continue
+    const match = segmentProjection(nodes[a], nodes[b], peak, scale)
+    if (!match || match.offset > peakProximityLimit) continue
+    const { fraction, projected: point, offset } = match
 
     let id: number
     if (fraction === 0 || fraction === 1) {
@@ -195,6 +196,10 @@ function nearbyTrailTargets(
   }
 
   return targets
+}
+
+function requiresPermit(edge: Edge, from: number) {
+  return Boolean((edge[4] ?? 0) & (from === edge[0] ? 1 : 2))
 }
 
 function routeFromPath(
@@ -215,11 +220,10 @@ function routeFromPath(
   }]
   let routeDistance = 0
   for (let i = 0; i < edgeIds.length; i++) {
-    const kind = edges[edgeIds[i]][2]
-    const [edgeFrom, edgeTo, , , permissionMask = 0] = edges[edgeIds[i]]
-    const [, , , , , sacScale, trailVisibility] = edges[edgeIds[i]]
+    const edge = edges[edgeIds[i]]
+    const [, , kind, , , sacScale, trailVisibility] = edge
     const fromId = ids[i], toId = ids[i + 1]
-    usesPermitWays ||= Boolean(permissionMask & (fromId === edgeFrom && toId === edgeTo ? 1 : 2))
+    usesPermitWays ||= requiresPermit(edge, fromId)
     const segmentDistance = metres(nodes[fromId], nodes[toId])
     if (technicalScales.has(sacScale ?? '') || poorVisibilityValues.has(trailVisibility ?? '')) {
       const key = `${sacScale ?? ''}\u0000${trailVisibility ?? ''}`
@@ -322,13 +326,75 @@ export function findRoute(network: Network, start: Point, end: Point): RouteResu
 
 const trailheadRadius = 15_000
 const maximumTrailDistance = 12_000
-const maximumRoadShare = 0.1
+const maximumLowRoadShare = 0.1
+const roadHeavyShare = 0.2
+const preferredStartMin = 2_000
+const preferredStartMax = 2_050
 const trailheadClusterRadius = 300
 const summitSectionElevationDepth = 700
 const minimumSummitSectionLength = 500
-const maximumRouteOverlap = 0.8
+const maximumRouteOverlap = 0.75
 const maximumTrailheads = 10
 const nearestSummitTargetTolerance = 5
+export const passingPeakRadius = 60
+const peakSeparation = 150
+const landmarkRadius = 60
+const minimumDifferentTrail = 500
+const maximumVariantRatio = 1.25
+const minimumSharedFinish = 0.25
+const maximumAlternatives = 2
+
+function closestPass(route: Route, point: Point, radius: number) {
+  const scale = Math.cos(point[1] * rad)
+  const dy = radius / 110_000, dx = dy / scale
+  let closest = Infinity, along = 0
+  for (let i = 1; i < route.profile.length; i++) {
+    const a = route.profile[i - 1], b = route.profile[i]
+    if (Math.min(a.point[1], b.point[1]) > point[1] + dy || Math.max(a.point[1], b.point[1]) < point[1] - dy ||
+      Math.min(a.point[0], b.point[0]) > point[0] + dx || Math.max(a.point[0], b.point[0]) < point[0] - dx) continue
+    const match = segmentProjection(a.point, b.point, point, scale)
+    if (!match || match.offset >= closest) continue
+    closest = match.offset
+    along = a.distance + (b.distance - a.distance) * match.fraction
+  }
+  return { closest, along }
+}
+
+function passedLandmarks(route: Route, landmarks: TrailLandmark[]) {
+  const passes = landmarks.flatMap(({ name, point }) => {
+    const { closest, along } = closestPass(route, point, landmarkRadius)
+    return closest <= landmarkRadius ? [{ name, along }] : []
+  })
+  return [...new Set(passes.sort((a, b) => a.along - b.along).map(pass => pass.name))]
+}
+
+export function classifyApproaches(
+  routes: TrailheadRoute[],
+  destination: Point,
+  peaks: { name?: string; lng: number; lat: number }[],
+): HikingApproach[] {
+  const nearby = peaks.flatMap(({ name, lng, lat }) => {
+    if (!name) return []
+    const point: Point = [lng, lat]
+    const distance = metres(point, destination)
+    // Ignore secondary markers in the destination's summit area.
+    if (distance < peakSeparation || distance > maximumTrailDistance + peakProximityLimit + passingPeakRadius) return []
+    return [{ name, point }]
+  })
+  function classify({ route, landmarks, spur }: RouteChoice): ClassifiedChoice {
+    const { distance } = route
+    const passes = nearby.flatMap(({ name, point }) => {
+      const { closest, along } = closestPass(route, point, passingPeakRadius)
+      if (closest > passingPeakRadius || along < peakSeparation || distance - along < peakSeparation) return []
+      return [{ name, along }]
+    })
+    const viaPeaks = passes.sort((a, b) => a.along - b.along).map(pass => pass.name)
+    return { route, landmarks, spur, viaPeaks }
+  }
+  return routes.map(approach => ({
+    ...classify(approach), start: approach.start, alternatives: approach.alternatives.map(classify),
+  })).sort((a, b) => Number(a.viaPeaks.length > 0) - Number(b.viaPeaks.length > 0))
+}
 
 export function findTrailheadRoutes(
   network: Network,
@@ -337,7 +403,7 @@ export function findTrailheadRoutes(
 ): TrailheadResult {
   const nodes = network.nodes.slice()
   const edges = network.edges.slice()
-  const routeOptions: Required<TrailheadOptions> = {
+  const routeOptions: Required<HikingFilters> = {
     includePermitWays: options.includePermitWays ?? false,
     includeDemandingHiking: options.includeDemandingHiking ?? true,
     includeAlpineHiking: options.includeAlpineHiking ?? true,
@@ -348,23 +414,6 @@ export function findTrailheadRoutes(
   )
   if (!targetOffsets.size) return { routes: [] }
 
-  const nearestOffset = Math.min(...targetOffsets.values())
-  const nearestTargets = new Map([...targetOffsets].filter(([, offset]) =>
-    offset <= nearestOffset + nearestSummitTargetTolerance,
-  ))
-  const nearestRoutes = findTrailheadRoutesToTargets(nodes, edges, peak, nearestTargets, routeOptions)
-  return nearestRoutes.routes.length
-    ? nearestRoutes
-    : findTrailheadRoutesToTargets(nodes, edges, peak, targetOffsets, routeOptions)
-}
-
-function findTrailheadRoutesToTargets(
-  nodes: NetworkNode[],
-  edges: Edge[],
-  peak: Point,
-  targetOffsets: Map<number, number>,
-  routeOptions: Required<TrailheadOptions>,
-): TrailheadResult {
   // Search backwards from the summit, retaining the best known path from every
   // node to it. Reverse arcs preserve the walking direction of one-way ways.
   const head = new Int32Array(nodes.length).fill(-1)
@@ -426,74 +475,85 @@ function findTrailheadRoutesToTargets(
 
   const costs = new Float64Array(nodes.length).fill(Infinity)
   const distances = new Float64Array(nodes.length)
-  const pathDistances = new Float64Array(nodes.length)
-  const trackDistances = new Float64Array(nodes.length)
   const roadDistances = new Float64Array(nodes.length)
+  const lowRoadDistances = new Float64Array(nodes.length)
+  const needsPermit = new Uint8Array(nodes.length)
   const nextNode = new Int32Array(nodes.length).fill(-1)
   const nextEdge = new Int32Array(nodes.length).fill(-1)
   const targetNode = new Int32Array(nodes.length).fill(-1)
-  const queue = new TinyQueue<{ id: number; cost: number }>([], (a, b) => a.cost - b.cost)
-  for (const id of targetOffsets.keys()) {
-    costs[id] = 0
-    targetNode[id] = id
-    queue.push({ id, cost: 0 })
-  }
-  while (queue.length) {
-    const current = queue.pop()!
-    const id = current.id
-    if (current.cost !== costs[id]) continue
-    for (let arc = head[id]; arc !== -1; arc = nextArc[arc]) {
-      const from = predecessor[arc]
-      const edge = arcEdge[arc]
-      const [,, kind] = edges[edge]
-      const distance = lengths[edge]
-      const candidate = current.cost + distance * profile[kind][0]
-      if (candidate >= costs[from]) continue
-      costs[from] = candidate
-      distances[from] = distances[id] + distance
-      pathDistances[from] = pathDistances[id] + (edgeKinds[edge] === pathKind ? distance : 0)
-      trackDistances[from] = trackDistances[id] + (edgeKinds[edge] === trackKind ? distance : 0)
-      roadDistances[from] = roadDistances[id] + (edgeKinds[edge] === roadKind ? distance : 0)
-      nextNode[from] = id
-      nextEdge[from] = edge
-      targetNode[from] = targetNode[id]
-      queue.push({ id: from, cost: candidate })
+  // Keep near-summit snaps equivalent, then try fallback points nearest first.
+  // Seeding every fallback at once would favor a shorter walk over a smaller gap.
+  const targets = [...targetOffsets].sort((a, b) => a[1] - b[1])
+  const candidates: number[] = []
+  const visited: number[] = []
+  for (let i = 0; i < targets.length && !candidates.length;) {
+    // Reuse the graph and reset only nodes reached in the last search.
+    for (const id of visited) costs[id] = Infinity
+    visited.length = 0
+    const queue = new TinyQueue<{ id: number; cost: number }>([], (a, b) => a.cost - b.cost)
+    const limit = targets[i][1] + (i === 0 ? nearestSummitTargetTolerance : 0)
+    while (i < targets.length && targets[i][1] <= limit) {
+      const [id] = targets[i++]
+      costs[id] = distances[id] = roadDistances[id] = lowRoadDistances[id] = 0
+      needsPermit[id] = 0
+      targetNode[id] = id
+      queue.push({ id, cost: 0 })
+    }
+    while (queue.length) {
+      const current = queue.pop()!
+      const id = current.id
+      if (current.cost !== costs[id]) continue
+      visited.push(id)
+      const flags = incidentKinds[id]
+      // Score the actual trail entrance, not an earlier junction on its access road.
+      if ((flags & roadKind) && distances[id] > 0 && edgeKinds[nextEdge[id]] !== roadKind &&
+        lowRoadDistances[id] / distances[id] <= maximumLowRoadShare + 1e-9 &&
+        metres(nodes[id], peak) <= trailheadRadius) {
+        candidates.push(id)
+      }
+      for (let arc = head[id]; arc !== -1; arc = nextArc[arc]) {
+        const from = predecessor[arc]
+        const edge = arcEdge[arc]
+        const distance = lengths[edge]
+        if (distances[id] + distance > maximumTrailDistance) continue
+        const candidate = current.cost + distance * profile[edges[edge][2]][0]
+        if (candidate >= costs[from]) continue
+        costs[from] = candidate
+        distances[from] = distances[id] + distance
+        const road = edgeKinds[edge] === roadKind ? distance : 0
+        const exempt = road ? roadDistanceAboveElevation(road, nodes[from][2], nodes[id][2]) : 0
+        roadDistances[from] = roadDistances[id] + road
+        lowRoadDistances[from] = lowRoadDistances[id] + road - exempt
+        needsPermit[from] = needsPermit[id] || Number(requiresPermit(edges[edge], from))
+        nextNode[from] = id
+        nextEdge[from] = edge
+        targetNode[from] = targetNode[id]
+        queue.push({ id: from, cost: candidate })
+      }
     }
   }
 
-  const roadNetworkSizes = new Uint32Array(nodes.length)
-  for (let id = 0; id < nodes.length; id++) {
-    roadNetworkSizes[id] = roadComponentSizes[findRoadRoot(id)]
+  const elevationBand = (id: number) => {
+    const height = nodes[id][2]
+    if (typeof height !== 'number' || !Number.isFinite(height)) return Infinity
+    const gap = Math.max(0, preferredStartMin - height, height - preferredStartMax)
+    return Math.ceil(gap / 50)
   }
-
-  const latitudeRadius = trailheadRadius / 110_000
-  const longitudeRadius = latitudeRadius / Math.max(0.1, Math.cos(peak[1] * rad))
-  const candidates: number[] = []
-  for (let id = 0; id < nodes.length; id++) {
-    const flags = incidentKinds[id]
-    if (!(flags & roadKind) || !(flags & (pathKind | trackKind))) continue
-    const [lng, lat] = nodes[id]
-    if (Math.abs(lat - peak[1]) > latitudeRadius || Math.abs(lng - peak[0]) > longitudeRadius) continue
-    if (metres([lng, lat], peak) > trailheadRadius) continue
-    if (!Number.isFinite(costs[id]) || distances[id] === 0 || distances[id] > maximumTrailDistance) continue
-    if (roadDistances[id] / distances[id] > maximumRoadShare + 1e-9) continue
-    candidates.push(id)
-  }
-
-  const elevation = (id: number) => {
-    const value = nodes[id][2]
-    return typeof value === 'number' && Number.isFinite(value) ? value : Infinity
-  }
-  // Prefer broad accessible road connections, then lower trailheads, so shared
-  // paths start near practical access rather than at an isolated junction.
+  // Mountain roads are allowed, but a road-heavy variant should not displace
+  // a mostly off-road climb just because it starts in the preferred band.
+  const roadHeavy = (id: number) => Number(roadDistances[id] / distances[id] > roadHeavyShare + 1e-9)
   candidates.sort((a, b) =>
-    roadNetworkSizes[b] - roadNetworkSizes[a] ||
-    elevation(a) - elevation(b) ||
-    (pathDistances[b] + trackDistances[b]) - (pathDistances[a] + trackDistances[a]) ||
+    roadHeavy(a) - roadHeavy(b) ||
+    Number(elevationBand(a) > 0) - Number(elevationBand(b) > 0) ||
+    roadComponentSizes[findRoadRoot(b)] - roadComponentSizes[findRoadRoot(a)] ||
+    elevationBand(a) - elevationBand(b) ||
+    needsPermit[a] - needsPermit[b] ||
     roadDistances[a] - roadDistances[b] ||
-    costs[a] - costs[b])
+    distances[b] - distances[a] ||
+    costs[a] - costs[b] || a - b)
 
   const routes: TrailheadRoute[] = []
+  const startIds: number[] = []
   const selectedStarts: Point[] = []
   const selectedEdges: Set<number>[] = []
   const selectedEndElevations: (number | null)[] = []
@@ -562,13 +622,219 @@ function findTrailheadRoutesToTargets(
     routes.push({
       start,
       route: routeFromPath(nodes, edges, ids, edgeIds, [0, targetOffsets.get(endId)!]),
+      landmarks: [],
+      alternatives: [],
     })
+    startIds.push(startId)
     selectedStarts.push(start)
     selectedEdges.push(edgeSet)
     selectedEndElevations.push(endElevation)
     if (routes.length >= maximumTrailheads) break
   }
+  if (routes.length && options.landmarks?.length) {
+    addLandmarkAlternatives(routes, options.landmarks, peak, {
+      nodes, edges, visited, head, nextArc, predecessor, arcEdge, lengths, edgeKinds, roadKind,
+      startIds, selectedEdges, distances, costs, targetNode, nextNode, nextEdge,
+    })
+  }
   return { routes }
+}
+
+type SummitSearch = Network & {
+  visited: number[]; head: Int32Array; nextArc: Int32Array; predecessor: Int32Array; arcEdge: Int32Array
+  lengths: Float64Array; edgeKinds: Uint8Array; roadKind: number
+  startIds: number[]; selectedEdges: Set<number>[]; distances: Float64Array; costs: Float64Array
+  targetNode: Int32Array; nextNode: Int32Array; nextEdge: Int32Array
+}
+
+function addLandmarkAlternatives(
+  routes: TrailheadRoute[], places: TrailLandmark[], peak: Point, search: SummitSearch,
+) {
+  const {
+    nodes, edges, visited, head, nextArc, predecessor, arcEdge, lengths, edgeKinds, roadKind,
+    startIds, selectedEdges, distances, costs, targetNode, nextNode, nextEdge,
+  } = search
+  const landmarks = places.filter(({ point }) =>
+    metres(point, peak) <= maximumTrailDistance + peakProximityLimit + landmarkRadius)
+  for (const approach of routes) approach.landmarks = passedLandmarks(approach.route, landmarks)
+  if (!landmarks.length || routes.length === maximumTrailheads) return
+
+  // Index only the reachable samples, in latitude strips slightly wider than
+  // the landmark radius. This keeps lookup local even in densely mapped towns.
+  const strip = (lat: number) => Math.floor(lat * 110_000 / landmarkRadius)
+  const byLatitude = new Map<number, number[]>()
+  for (const id of visited) {
+    const key = strip(nodes[id][1])
+    const row = byLatitude.get(key)
+    if (row) row.push(id)
+    else byLatitude.set(key, [id])
+  }
+
+  // Each landmark uses the existing summit tree for the upper leg. Search backwards
+  // for a different lower leg, excluding the upper leg so a spur cannot produce
+  // an out-and-back. Both searches use exactly the same permitted, directed arcs.
+  type Variant = { route: Route; edges: Set<number>; cost: number }
+  const variants = routes.map((): Variant[] => [])
+  const caveVisits = new Map<number, { via: number; choice: RouteChoice }>()
+  const searched = new Set<number>()
+  for (const { point, kind } of landmarks) {
+    const cave = kind === 'cave_entrance'
+    const nearby = startIds.filter((start, i) => {
+      const route = routes[i].route
+      const limit = Math.min(maximumTrailDistance, route.distance * maximumVariantRatio)
+      const fromStart = metres(nodes[start], point)
+      if (fromStart < 150 || fromStart + metres(point, nodes[targetNode[start]]) > limit + 2 * landmarkRadius) return false
+      const { closest } = closestPass(route, point, 1_500)
+      return cave ? closest <= 300 : closest > landmarkRadius && closest <= 1_500
+    })
+    if (!nearby.length) continue
+
+    // The prepared network samples every way at most 30 m apart. A landmark
+    // selects an existing reachable sample, never a synthetic link to the POI.
+    let via = -1, gap = Infinity
+    const row = strip(point[1])
+    for (let key = row - 1; key <= row + 1; key++) {
+      for (const id of byLatitude.get(key) ?? []) {
+        const offset = metres(nodes[id], point)
+        if (offset < gap) { via = id; gap = offset }
+      }
+    }
+    if (cave) {
+      if (gap <= 20) for (const start of nearby) addCaveSpur(start, via, point, gap)
+      continue
+    }
+    if (gap > landmarkRadius || searched.has(via)) continue
+    searched.add(via)
+    const end = targetNode[via]
+    const remaining = new Set(nearby.filter(start => targetNode[start] === end &&
+      distances[via] < distances[start] &&
+      metres(nodes[start], nodes[via]) + distances[via] <= Math.min(maximumTrailDistance, distances[start] * maximumVariantRatio)))
+    if (!remaining.size) continue
+    const suffix = [via], suffixEdges: number[] = []
+    for (let id = via; id !== end; id = nextNode[id]) {
+      suffixEdges.push(nextEdge[id])
+      suffix.push(nextNode[id])
+    }
+    const blocked = new Set(suffix)
+    const queue = new TinyQueue([{ id: via, cost: 0 }], (a, b) => a.cost - b.cost)
+    const steps = new Map([[via, { cost: 0, distance: distances[via], next: -1, edge: -1 }]])
+    while (queue.length && remaining.size) {
+      const { id, cost } = queue.pop()!
+      const step = steps.get(id)!
+      if (step.cost !== cost) continue
+      if (remaining.delete(id)) {
+        const index = startIds.indexOf(id)
+        const prefix: number[] = [], prefixEdges: number[] = []
+        for (let at = id; at !== via;) {
+          const link = steps.get(at)!
+          prefix.push(at)
+          prefixEdges.push(link.edge)
+          at = link.next
+        }
+        const path = [...prefixEdges, ...suffixEdges]
+        const unique = new Set(path)
+        const primary = selectedEdges[index]
+        let sharedFinish = 0
+        for (let j = path.length - 1; j >= 0 && primary.has(path[j]); j--) sharedFinish += lengths[path[j]]
+        if (step.distance <= distances[id] * maximumVariantRatio &&
+          sharedFinish >= distances[id] * minimumSharedFinish &&
+          differentTrail(unique, primary) && differentTrail(primary, unique)) {
+          const route = routeFromPath(nodes, edges, [...prefix, ...suffix], path, [0, routes[index].route.offsets[1]])
+          const counted = route.breakdown.roads - route.highElevationRoadDistance
+          if (counted / route.distance <= maximumLowRoadShare + 1e-9) {
+            variants[index].push({ route, edges: unique, cost: cost + costs[via] })
+          }
+        }
+      }
+      for (let arc = head[id]; arc !== -1; arc = nextArc[arc]) {
+        const from = predecessor[arc], edge = arcEdge[arc]
+        if (blocked.has(from) || (remaining.has(from) && edgeKinds[edge] === roadKind)) continue
+        const distance = step.distance + lengths[edge]
+        if (distance > maximumTrailDistance) continue
+        const candidate = cost + lengths[edge] * profile[edges[edge][2]][0]
+        if (candidate >= (steps.get(from)?.cost ?? Infinity)) continue
+        steps.set(from, { cost: candidate, distance, next: id, edge })
+        queue.push({ id: from, cost: candidate })
+      }
+    }
+  }
+
+  // A short cave visit is explicitly an out-and-back, not a second through trail.
+  // Follow the summit tree to the first shared junction and verify the opposite
+  // direction on every edge before inserting the return trip into the walk.
+  function addCaveSpur(start: number, via: number, point: Point, gap: number) {
+    const index = startIds.indexOf(start)
+    const primary = routes[index]
+    if (targetNode[start] !== targetNode[via] || closestPass(primary.route, point, 300).closest <= gap + 10) return
+    const branch: number[] = [], links: number[] = []
+    let junction = via, length = 0
+    while (!selectedEdges[index].has(nextEdge[junction])) {
+      const edge = nextEdge[junction]
+      if (edge < 0 || edgeKinds[edge] === roadKind) return
+      length += lengths[edge]
+      if (length > 300) return
+      let arc = head[junction]
+      while (arc !== -1 && arcEdge[arc] !== edge) arc = nextArc[arc]
+      if (arc === -1) return
+      branch.push(junction)
+      links.push(edge)
+      junction = nextNode[junction]
+    }
+    const spur = length * 2
+    if (!spur || junction === start || distances[start] + spur >
+      Math.min(maximumTrailDistance, distances[start] * maximumVariantRatio)) return
+    // Nearby entrances can share a spur. Keep the walk that reaches both.
+    const existing = caveVisits.get(index)
+    if (existing && !branch.includes(existing.via)) return
+    const ids: number[] = [], path: number[] = []
+    for (let id = start; id !== targetNode[start]; id = nextNode[id]) {
+      if (id === junction) {
+        ids.push(id, ...branch.slice().reverse(), ...branch.slice(1))
+        path.push(...links.slice().reverse(), ...links)
+      }
+      ids.push(id)
+      path.push(nextEdge[id])
+    }
+    ids.push(targetNode[start])
+    const route = routeFromPath(nodes, edges, ids, path, primary.route.offsets)
+    caveVisits.set(index, { via, choice: { route, spur, landmarks: passedLandmarks(route, landmarks) } })
+  }
+
+  function differentTrail(a: Set<number>, b: Set<number>) {
+    let length = 0
+    for (const edge of a) {
+      if (edgeKinds[edge] !== roadKind && !b.has(edge)) length += lengths[edge]
+      if (length >= minimumDifferentTrail) return true
+    }
+    return false
+  }
+
+  // Share the result budget across trailheads before offering a second variant.
+  const chosen = routes.map((): Set<number>[] => [])
+  const heavy = ({ route }: Variant) => Number(route.breakdown.roads > route.distance * roadHeavyShare)
+  for (const group of variants) group.sort((a, b) => heavy(a) - heavy(b) ||
+    a.route.distance - b.route.distance || a.cost - b.cost)
+  let total = routes.length
+  for (let round = 0; round < maximumAlternatives; round++) {
+    for (const [i, group] of variants.entries()) {
+      if (total >= maximumTrailheads) return
+      const visit = caveVisits.get(i)
+      if (round === 0 && visit) {
+        routes[i].alternatives.push(visit.choice)
+        total++
+        continue
+      }
+      for (const variant of group) {
+        if (chosen[i].some(other => !differentTrail(variant.edges, other))) continue
+        const names = passedLandmarks(variant.route, landmarks).filter(name => !routes[i].landmarks.includes(name))
+        if (!names.length) continue
+        routes[i].alternatives.push({ route: variant.route, landmarks: names })
+        chosen[i].push(variant.edges)
+        total++
+        break
+      }
+    }
+  }
 }
 
 function summarizeElevation(profile: ProfilePoint[]): ElevationStats | null {

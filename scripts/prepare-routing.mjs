@@ -48,7 +48,8 @@ for await (const block of blocks) {
     const lng = x / scale + (block.lon_offset ?? 0)
     const lat = y / scale + (block.lat_offset ?? 0)
     if (lng < region.west || lng > region.east || lat < region.south || lat > region.north) return
-    if (!properties || accessible(properties)) local.set(id, { lng, lat })
+    if (properties && !accessible(properties, true)) return
+    local.set(id, { lng, lat, permit: properties && permissionDirections(properties) !== 0 })
   }
 
   // Geofabrik orders nodes before ways. Dense node IDs, coordinates and way refs are delta encoded.
@@ -78,13 +79,15 @@ for await (const block of blocks) {
       const backward = !['yes', '1', 'true'].includes(direction) && !['no', 'private'].includes(t['foot:backward'])
       if (!forward && !backward) continue
       const permissionMask = permissionDirections(t)
-      const edgePermissionMask = forward ? permissionMask
+      const wayPermissionMask = forward ? permissionMask
         : ((permissionMask & 1) ? 2 : 0) | ((permissionMask & 2) ? 1 : 0)
       let ref = 0, previous
       for (const delta of way.refs) {
         ref += delta
         const current = local.get(ref)
         if (previous && current && previous !== current) {
+          // A permit gate restricts passage from either side, even on an otherwise public way.
+          const edgePermissionMask = previous.permit || current.permit ? 3 : wayPermissionMask
           for (const node of [previous, current]) {
             node.index ??= nodes.push([node.lng, node.lat, elevation.sample(node.lng, node.lat)]) - 1
           }

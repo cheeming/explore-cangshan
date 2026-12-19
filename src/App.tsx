@@ -51,7 +51,7 @@ export default function App() {
   const [endpoints, setEndpoints] = useState<Endpoints | null>(null)
   const [peakExploration, setPeakExploration] = useState<{ map: Map; peak: Place } | null>(null)
   const peakExplorationActive = useRef(false)
-  const [places, setPlaces] = useState<PlaceIndex | null>(null)
+  const [places, setPlaces] = useState<{ all: Place[]; index: PlaceIndex } | null>(null)
 
   useEffect(() => {
     peakExplorationActive.current = peakExploration !== null
@@ -78,7 +78,8 @@ export default function App() {
     instance.once('load', async () => {
       const data = await instance.getSource<GeoJSONSource>('landmarks')?.getData()
       if (map.current === instance && data?.type === 'FeatureCollection') {
-        setPlaces(indexPlaces(data.features.map((feature: { properties: Place }) => feature.properties)))
+        const all = data.features.map((feature: { properties: Place }) => feature.properties)
+        setPlaces({ all, index: indexPlaces(all) })
       }
     })
     instance.addControl(new ScaleControl({ maxWidth: 110 }), 'bottom-left')
@@ -283,9 +284,9 @@ export default function App() {
         </div>
       </header>
       {endpoints && <RoutePanel endpoints={endpoints} onChange={setEndpoints} hidden={!!selection} />}
-      {peakExploration && <PeakRoutesPanel map={peakExploration.map} peak={peakExploration.peak}
+      {peakExploration && <PeakRoutesPanel map={peakExploration.map} peak={peakExploration.peak} places={places?.all}
         onClose={() => setPeakExploration(null)} />}
-      <PlaceSearch index={places} onSelect={showPlace} />
+      <PlaceSearch index={places?.index ?? null} onSelect={showPlace} />
 
       <div className="controls" role="group" aria-label="Map controls">
         <div className="panel zoom">
